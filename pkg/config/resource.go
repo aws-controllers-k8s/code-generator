@@ -182,6 +182,9 @@ type SyncedCondition struct {
 	Path *string `json:"path"`
 	// In contains a list of possible values `Path` should be equal to.
 	In []string `json:"in"`
+	// NotIn contains a list of values `Path` must not be equal to. Mutually
+	// exclusive with In; exactly one of the two must be set and non-empty.
+	NotIn []string `json:"not_in,omitempty"`
 }
 
 // StatusCondition represents a single field condition for updateable/deletable
@@ -194,6 +197,11 @@ type StatusCondition struct {
 	// to proceed. If the field value is NOT in this list, the operation is
 	// requeued.
 	In []string `json:"in"`
+	// NotIn contains the list of values the field must NOT be in for the
+	// operation to proceed. If the field value is in this list, the operation
+	// is requeued. Mutually exclusive with In; exactly one of the two must be
+	// set and non-empty.
+	NotIn []string `json:"not_in,omitempty"`
 }
 
 // UpdateableConfig instructs the code generator on how to generate guard code

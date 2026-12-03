@@ -69,9 +69,15 @@ func ResourceIsSynced(
 				r.Names.Original,
 			)
 		}
-		if len(condCfg.In) == 0 {
+		if len(condCfg.In) == 0 && len(condCfg.NotIn) == 0 {
 			return "", fmt.Errorf(
 				"resource %q, path %q: 'SyncCondition.In' must be provided",
+				r.Names.Original, *condCfg.Path,
+			)
+		}
+		if condCfg.In != nil && condCfg.NotIn != nil {
+			return "", fmt.Errorf(
+				"resource %q, path %q: only one of 'SyncCondition.In' and 'SyncCondition.NotIn' may be set",
 				r.Names.Original, *condCfg.Path,
 			)
 		}
@@ -143,17 +149,21 @@ func scalarFieldEqual(
 	out += "\t\treturn false, nil\n"
 	// }
 	out += "\t}\n"
+	values, negate := condCfg.In, "!"
+	if condCfg.NotIn != nil {
+		values, negate = condCfg.NotIn, ""
+	}
 	valuesSlice := ""
 	switch goType {
 	case "string":
 		// []string{"AVAILABLE", "ACTIVE"}
-		valuesSlice = fmt.Sprintf("[]string{\"%s\"}", strings.Join(condCfg.In, "\", \""))
+		valuesSlice = fmt.Sprintf("[]string{\"%s\"}", strings.Join(values, "\", \""))
 	case "int64", "PositiveLongObject", "Long":
 		// []int64{1, 2}
-		valuesSlice = fmt.Sprintf("[]int{%s}", strings.Join(condCfg.In, ", "))
+		valuesSlice = fmt.Sprintf("[]int{%s}", strings.Join(values, ", "))
 	case "bool":
 		// []bool{false}
-		valuesSlice = fmt.Sprintf("[]bool{%s}", condCfg.In)
+		valuesSlice = fmt.Sprintf("[]bool{%s}", values)
 	default:
 		return "", fmt.Errorf(
 			"unsupported type %q in sync condition for path %q",
@@ -168,8 +178,11 @@ func scalarFieldEqual(
 		valuesSlice,
 	)
 	// 	if !ackutil.InStrings(*r.ko.Status.State, candidates1) {
+	// or, for a not_in condition,
+	// 	if ackutil.InStrings(*r.ko.Status.State, candidates1) {
 	out += fmt.Sprintf(
-		"\tif !ackutil.InStrings(*%s, %s) {\n",
+		"\tif %sackutil.InStrings(*%s, %s) {\n",
+		negate,
 		fieldPath,
 		candidatesVarName,
 	)

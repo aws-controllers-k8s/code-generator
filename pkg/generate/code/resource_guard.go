@@ -134,9 +134,16 @@ func resourceIsGuarded(
 				r.Names.Original, configKey,
 			)
 		}
-		if len(condCfg.In) == 0 {
+		if len(condCfg.In) == 0 && len(condCfg.NotIn) == 0 {
 			return "", fmt.Errorf(
 				"resource %q, path %q: %s.when condition 'in' must not be empty",
+				r.Names.Original, *condCfg.Path, configKey,
+			)
+		}
+
+		if condCfg.In != nil && condCfg.NotIn != nil {
+			return "", fmt.Errorf(
+				"resource %q, path %q: %s.when condition must set only one of 'in' and 'not_in'",
 				r.Names.Original, *condCfg.Path, configKey,
 			)
 		}
@@ -149,8 +156,12 @@ func resourceIsGuarded(
 			)
 		}
 
+		values, notIn := condCfg.In, false
+		if condCfg.NotIn != nil {
+			values, notIn = condCfg.NotIn, true
+		}
 		out += renderGuardBlock(
-			resVarName, *condCfg.Path, condCfg.In,
+			resVarName, *condCfg.Path, values, notIn,
 			requeueSeconds, opVerb, indentLevel,
 		)
 	}
@@ -160,12 +171,14 @@ func resourceIsGuarded(
 
 // renderGuardBlock produces the Go source code for a single condition check.
 // It generates a nil check on the field pointer, then an InStrings check
-// against the allowed values, returning ackrequeue.NeededAfter if the value
-// is not in the allowed set.
+// against values, returning ackrequeue.NeededAfter if the value is not in
+// values (an `in` condition) or, when notIn is true, if the value is in
+// values (a `not_in` condition).
 func renderGuardBlock(
 	resVarName string,
 	fieldPath string,
-	allowedValues []string,
+	values []string,
+	notIn bool,
 	requeueSeconds int,
 	opVerb string,
 	indentLevel int,
@@ -173,11 +186,15 @@ func renderGuardBlock(
 	indent := strings.Repeat("\t", indentLevel)
 	fullPath := fmt.Sprintf("%s.ko.%s", resVarName, fieldPath)
 
-	valuesSlice := fmt.Sprintf(`[]string{"%s"}`, strings.Join(allowedValues, `", "`))
+	valuesSlice := fmt.Sprintf(`[]string{"%s"}`, strings.Join(values, `", "`))
+	negate := "!"
+	if notIn {
+		negate = ""
+	}
 
 	out := ""
 	out += fmt.Sprintf("%sif %s != nil {\n", indent, fullPath)
-	out += fmt.Sprintf("%s\tif !ackutil.InStrings(*%s, %s) {\n", indent, fullPath, valuesSlice)
+	out += fmt.Sprintf("%s\tif %sackutil.InStrings(*%s, %s) {\n", indent, negate, fullPath, valuesSlice)
 	out += fmt.Sprintf("%s\t\treturn nil, ackrequeue.NeededAfter(\n", indent)
 	out += fmt.Sprintf("%s\t\t\tfmt.Errorf(\"resource is in %%s state, cannot be %s\",\n", indent, opVerb)
 	out += fmt.Sprintf("%s\t\t\t\t*%s),\n", indent, fullPath)
