@@ -36,7 +36,7 @@ const defaultRequeueAfterSeconds = 30
 //	if latest.ko.Status.Status != nil {
 //	    if !ackutil.InStrings(*latest.ko.Status.Status, []string{"ACTIVE", "AVAILABLE"}) {
 //	        return nil, ackrequeue.NeededAfter(
-//	            fmt.Errorf("resource is in %s state; waiting before calling Update (retry in 30s)",
+//	            fmt.Errorf("resource is in %s state; waiting before calling UpdateRepository (retry in 30s)",
 //	                *latest.ko.Status.Status),
 //	            time.Duration(30)*time.Second,
 //	        )
@@ -50,7 +50,13 @@ func ResourceIsUpdateable(
 	// Number of levels of indentation to use
 	indentLevel int,
 ) (string, error) {
-	return resourceIsGuarded(cfg, r, resVarName, indentLevel, "updateable", "Update")
+	opName := "Update"
+	if r.Ops.Update != nil {
+		opName = r.Ops.Update.ExportedName
+	} else if r.Ops.SetAttributes != nil {
+		opName = r.Ops.SetAttributes.ExportedName
+	}
+	return resourceIsGuarded(cfg, r, resVarName, indentLevel, "updateable", opName)
 }
 
 // ResourceIsDeletable returns Go code that checks whether a resource can be
@@ -62,7 +68,7 @@ func ResourceIsUpdateable(
 //	if r.ko.Status.Status != nil {
 //	    if !ackutil.InStrings(*r.ko.Status.Status, []string{"ACTIVE", "AVAILABLE", "FAILED"}) {
 //	        return nil, ackrequeue.NeededAfter(
-//	            fmt.Errorf("resource is in %s state; waiting before calling Delete (retry in 30s)",
+//	            fmt.Errorf("resource is in %s state; waiting before calling DeleteRepository (retry in 30s)",
 //	                *r.ko.Status.Status),
 //	            time.Duration(30)*time.Second,
 //	        )
@@ -76,7 +82,11 @@ func ResourceIsDeletable(
 	// Number of levels of indentation to use
 	indentLevel int,
 ) (string, error) {
-	return resourceIsGuarded(cfg, r, resVarName, indentLevel, "deletable", "Delete")
+	opName := "Delete"
+	if r.Ops.Delete != nil {
+		opName = r.Ops.Delete.ExportedName
+	}
+	return resourceIsGuarded(cfg, r, resVarName, indentLevel, "deletable", opName)
 }
 
 // resourceIsGuarded is the shared implementation for ResourceIsUpdateable and
@@ -89,7 +99,8 @@ func resourceIsGuarded(
 	indentLevel int,
 	// configKey is "updateable" or "deletable"
 	configKey string,
-	// opName is "Update" or "Delete" — used in the error message
+	// opName is the AWS API operation the guard holds back (e.g.
+	// "UpdateFunction"), used in the error message
 	opName string,
 ) (string, error) {
 	out := ""
