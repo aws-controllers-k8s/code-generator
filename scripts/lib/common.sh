@@ -167,3 +167,43 @@ is_public_ecr_logged_in() {
 
     return 0
 }
+# Output that marks a failure as a transient network or registry error worth
+# retrying. Override with ACK_TRANSIENT_ERRORS (an extended regex).
+ACK_TRANSIENT_ERRORS=${ACK_TRANSIENT_ERRORS:-'TLS handshake timeout|i/o timeout|connection reset by peer|unexpected EOF|failed to resolve source metadata|503 Service Unavailable|toomanyrequests'}
+
+# retry_transient runs the supplied command, streaming its output. If the
+# command fails and its output matches ACK_TRANSIENT_ERRORS, it is retried with
+# a linear backoff, up to RETRY_ATTEMPTS (default 3) attempts in total. Any
+# other failure returns immediately with the command's exit code, so a real
+# build error is not retried.
+#
+# Usage:
+#
+#   retry_transient COMMAND [ ARGS... ]
+#
+# Example:
+#
+#   retry_transient docker build -t my-image .
+retry_transient() {
+    local __attempts=${RETRY_ATTEMPTS:-3}
+    local __attempt=1
+    local __rc
+    local __log
+    __log=$(mktemp)
+    while true; do
+        # Safe under `set -e`: the pipeline is a condition, and pipefail
+        # carries the command's failure past tee.
+        if "$@" 2>&1 | tee "$__log"; then
+            __rc=0
+        else
+            __rc=${PIPESTATUS[0]}
+        fi
+        if [[ $__rc -eq 0 || $__attempt -ge $__attempts ]] || ! grep -qE "$ACK_TRANSIENT_ERRORS" "$__log"; then
+            rm -f "$__log"
+            return "$__rc"
+        fi
+        echo "retry_transient: '$1' failed with a transient error (attempt $__attempt/$__attempts); retrying in $((__attempt * 15))s" >&2
+        sleep $((__attempt * 15))
+        __attempt=$((__attempt + 1))
+    done
+}
