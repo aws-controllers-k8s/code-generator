@@ -84,7 +84,7 @@ spec:
             elif [ -n "$NOT_FOUND_CODE" ]; then
               case "$out" in *"$NOT_FOUND_CODE"*) exit 0 ;; esac
             fi
-          elif ! out=$(sh -c "$DESCRIBE_COMMAND" 2>&1); then
+          elif [ -n "$NOT_FOUND_CODE" ] && ! out=$(sh -c "$DESCRIBE_COMMAND" 2>&1); then
             case "$out" in *"$NOT_FOUND_CODE"*) exit 0 ;; esac
           fi
           # The last state, in case the exec timeout ends the wait

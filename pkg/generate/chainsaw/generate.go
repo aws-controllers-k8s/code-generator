@@ -279,7 +279,8 @@ func (g *generator) lifecycleTest(lc lifecycle) test {
 	if s, ok := g.awsCheckStep("check-created", lc.create); ok {
 		steps = append(steps, s)
 	}
-	steps = append(steps, g.immutableSteps(lc.name, lc.create)...)
+	immutableSteps := g.immutableSteps(lc.name, lc.create)
+	steps = append(steps, immutableSteps...)
 
 	where := ""
 	if lc.variant != "" {
@@ -306,10 +307,7 @@ func (g *generator) lifecycleTest(lc lifecycle) test {
 	}
 	steps = append(steps, g.deleteStep())
 
-	description := fmt.Sprintf(
-		"%s lifecycle: create, try to change each immutable field, apply each update, delete.",
-		g.crd.Kind,
-	)
+	description := lifecycleDescription(g.crd.Kind, len(immutableSteps) > 0)
 	if lc.variant != "" {
 		description = fmt.Sprintf("%s lifecycle, variant %s", g.crd.Kind, lc.variant)
 		if lc.description != "" {
@@ -327,6 +325,16 @@ func (g *generator) lifecycleTest(lc lifecycle) test {
 			Steps:       steps,
 		},
 	}
+}
+
+// lifecycleDescription describes a resource's lifecycle test. It mentions the
+// immutable fields only if the test tries to change some.
+func lifecycleDescription(kind string, triesImmutable bool) string {
+	d := kind + " lifecycle: create"
+	if triesImmutable {
+		d += ", try to change each immutable field"
+	}
+	return d + ", apply each update, delete."
 }
 
 // adoptionTest creates a resource through a CR with deletion-policy retain,

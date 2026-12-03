@@ -1,11 +1,7 @@
-# Waits for a CR to be ACK.ResourceSynced=True, and fails as soon as it goes
-# ACK.Terminal instead of waiting out the timeout.
+# Waits for a CR's first ACK.ResourceSynced=True, or fails once it's Terminal.
+# After an update, use apply-and-wait-reconciled.
 #
 # Bindings: apiVersion, kind, name.
-#
-# After an update, ResourceSynced can still be True from the previous
-# reconcile (ACK conditions have no observedGeneration), so this doesn't prove
-# a change was applied. Check the change on the AWS side.
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: StepTemplate
 metadata:

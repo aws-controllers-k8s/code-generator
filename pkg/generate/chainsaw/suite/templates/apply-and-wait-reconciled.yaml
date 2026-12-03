@@ -1,40 +1,15 @@
-# Applies a change to an existing CR and waits for the controller to reconcile
-# it. Fails as soon as the CR goes ACK.Terminal.
+# Applies a change to a CR and waits until ResourceSynced's observedGeneration
+# reaches metadata.generation (runtime v0.68.0+), or fails once it's Terminal.
+# Not max(): it rejects observedGeneration, an int64.
 #
-# ACK stamps ACK.ResourceSynced's lastTransitionTime on every reconcile, so a
-# timestamp newer than the one before the apply proves the controller has
-# processed the change. Without this, ResourceSynced could still be True from
-# the previous reconcile.
-#
-# Bindings: apiVersion, kind, name, plus file: the manifest to apply. The
-# manifest can use any binding of the test, e.g. ($namespace).
+# Bindings: apiVersion, kind, name, file (the manifest; it can use the test's
+# bindings).
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: StepTemplate
 metadata:
   name: apply-and-wait-reconciled
 spec:
   try:
-  - description: Record when the CR was last reconciled
-    script:
-      env:
-      - name: API_VERSION
-        value: ($apiVersion)
-      - name: KIND
-        value: ($kind)
-      - name: NAME
-        value: ($name)
-      content: |
-        set -eu
-        # e.g. vpc.ec2.services.k8s.aws
-        resource="$(echo "$KIND" | tr '[:upper:]' '[:lower:]').${API_VERSION%/*}"
-        kubectl get "$resource" "$NAME" -n "$NAMESPACE" \
-          -o jsonpath='{.status.conditions[?(@.type=="ACK.ResourceSynced")].lastTransitionTime}'
-        # The timestamp has one-second resolution, so make sure the reconcile
-        # of the change can't finish within that same second
-        sleep 1
-      outputs:
-      - name: syncedBefore
-        value: (trim_space($stdout))
   - description: Apply the change
     apply:
       file: ($file)
@@ -45,8 +20,7 @@ spec:
         kind: ($kind)
         metadata:
           name: ($name)
-        status:
-          (length((conditions || `[]`)[?(type == 'ACK.ResourceSynced' && status == 'True' && time_after(lastTransitionTime, $syncedBefore)) || (type == 'ACK.Terminal' && status == 'True')]) > `0`): true
+        (((status.conditions || `[]`)[?type == 'ACK.ResourceSynced' && status == 'True'] | [0].observedGeneration || `-1`) >= metadata.generation || length((status.conditions || `[]`)[?type == 'ACK.Terminal' && status == 'True']) > `0`): true
   - description: Fail if the CR is Terminal
     error:
       resource:
