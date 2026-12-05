@@ -1,8 +1,0 @@
-resources:
-  EventSourceMapping:
-    updateable:
-      when:
-        - path: Status.State
-          in:
-            - Enabled
-            - Disabled

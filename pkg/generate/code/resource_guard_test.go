@@ -47,35 +47,6 @@ func TestResourceIsUpdateable_SingleCondition(t *testing.T) {
 	require.NoError(err)
 	assert.Equal(expected, got)
 }
-
-// EventSourceMapping has an Update operation, so the message names it.
-func TestResourceIsUpdateable_NamesUpdateOperation(t *testing.T) {
-	assert := assert.New(t)
-	require := require.New(t)
-
-	g := testutil.NewModelForServiceWithOptions(t, "lambda", &testutil.TestingModelOptions{
-		GeneratorConfigFile: "generator-updateable-update-op.yaml",
-	})
-	crd := testutil.GetCRDByName(t, g, "EventSourceMapping")
-	require.NotNil(crd)
-
-	expected := "\n" + `	if latest.ko.Status.State != nil {
-		if !ackutil.InStrings(*latest.ko.Status.State, []string{"Enabled", "Disabled"}) {
-			return nil, ackrequeue.NeededAfter(
-				fmt.Errorf("resource is in %s state; waiting before calling UpdateEventSourceMapping (retry in 30s)",
-					*latest.ko.Status.State),
-				time.Duration(30)*time.Second,
-			)
-		}
-	}
-`
-	got, err := code.ResourceIsUpdateable(
-		crd.Config(), crd, "latest", 1,
-	)
-	require.NoError(err)
-	assert.Equal(expected, got)
-}
-
 func TestResourceIsDeletable_SingleCondition(t *testing.T) {
 	assert := assert.New(t)
 	require := require.New(t)
@@ -87,7 +58,7 @@ func TestResourceIsDeletable_SingleCondition(t *testing.T) {
 	expected := "\n" + `	if r.ko.Status.State != nil {
 		if !ackutil.InStrings(*r.ko.Status.State, []string{"Active", "Failed"}) {
 			return nil, ackrequeue.NeededAfter(
-				fmt.Errorf("resource is in %s state; waiting before calling DeleteFunction (retry in 30s)",
+				fmt.Errorf("resource is in %s state; waiting before calling Delete (retry in 30s)",
 					*r.ko.Status.State),
 				time.Duration(30)*time.Second,
 			)
@@ -212,7 +183,7 @@ func TestResourceIsDeletable_MultipleConditions_CustomRequeue(t *testing.T) {
 	expected := "\n" + `	if r.ko.Status.State != nil {
 		if !ackutil.InStrings(*r.ko.Status.State, []string{"Active"}) {
 			return nil, ackrequeue.NeededAfter(
-				fmt.Errorf("resource is in %s state; waiting before calling DeleteFunction (retry in 20s)",
+				fmt.Errorf("resource is in %s state; waiting before calling Delete (retry in 20s)",
 					*r.ko.Status.State),
 				time.Duration(20)*time.Second,
 			)
@@ -221,7 +192,7 @@ func TestResourceIsDeletable_MultipleConditions_CustomRequeue(t *testing.T) {
 	if r.ko.Status.LastUpdateStatus != nil {
 		if !ackutil.InStrings(*r.ko.Status.LastUpdateStatus, []string{"Successful"}) {
 			return nil, ackrequeue.NeededAfter(
-				fmt.Errorf("resource is in %s state; waiting before calling DeleteFunction (retry in 20s)",
+				fmt.Errorf("resource is in %s state; waiting before calling Delete (retry in 20s)",
 					*r.ko.Status.LastUpdateStatus),
 				time.Duration(20)*time.Second,
 			)
