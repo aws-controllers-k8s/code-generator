@@ -136,7 +136,7 @@ func resourceIsGuarded(
 		}
 		if len(condCfg.In) == 0 && len(condCfg.NotIn) == 0 {
 			return "", fmt.Errorf(
-				"resource %q, path %q: %s.when condition 'in' must not be empty",
+				"resource %q, path %q: %s.when condition 'in' and 'not_in' must not both be empty",
 				r.Names.Original, *condCfg.Path, configKey,
 			)
 		}

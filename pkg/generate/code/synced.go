@@ -71,7 +71,7 @@ func ResourceIsSynced(
 		}
 		if len(condCfg.In) == 0 && len(condCfg.NotIn) == 0 {
 			return "", fmt.Errorf(
-				"resource %q, path %q: 'SyncCondition.In' must be provided",
+				"resource %q, path %q: one of 'SyncCondition.In' or 'SyncCondition.NotIn' must be provided",
 				r.Names.Original, *condCfg.Path,
 			)
 		}

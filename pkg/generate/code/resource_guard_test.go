@@ -167,7 +167,7 @@ func TestResourceIsUpdateable_EmptyIn(t *testing.T) {
 		crd.Config(), crd, "latest", 1,
 	)
 	require.Error(err)
-	require.Contains(err.Error(), "must not be empty")
+	require.Contains(err.Error(), "'in' and 'not_in' must not both be empty")
 }
 
 func TestResourceIsDeletable_MultipleConditions_CustomRequeue(t *testing.T) {
@@ -294,7 +294,7 @@ func TestResourceIsUpdateable_NoInOrNotIn(t *testing.T) {
 		crd.Config(), crd, "latest", 1,
 	)
 	require.Error(err)
-	require.Contains(err.Error(), "must not be empty")
+	require.Contains(err.Error(), "'in' and 'not_in' must not both be empty")
 }
 
 func TestResourceIsDeletable_EmptyNotIn(t *testing.T) {
@@ -310,5 +310,5 @@ func TestResourceIsDeletable_EmptyNotIn(t *testing.T) {
 		crd.Config(), crd, "r", 1,
 	)
 	require.Error(err)
-	require.Contains(err.Error(), "must not be empty")
+	require.Contains(err.Error(), "'in' and 'not_in' must not both be empty")
 }
