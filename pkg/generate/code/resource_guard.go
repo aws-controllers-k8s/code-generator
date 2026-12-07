@@ -36,7 +36,7 @@ const defaultRequeueAfterSeconds = 30
 //	if latest.ko.Status.Status != nil {
 //	    if !ackutil.InStrings(*latest.ko.Status.Status, []string{"ACTIVE", "AVAILABLE"}) {
 //	        return nil, ackrequeue.NeededAfter(
-//	            fmt.Errorf("resource is in %s state, cannot be updated",
+//	            fmt.Errorf("resource is in %s state; waiting to update (retry in 30s)",
 //	                *latest.ko.Status.Status),
 //	            time.Duration(30)*time.Second,
 //	        )
@@ -50,7 +50,7 @@ func ResourceIsUpdateable(
 	// Number of levels of indentation to use
 	indentLevel int,
 ) (string, error) {
-	return resourceIsGuarded(cfg, r, resVarName, indentLevel, "updateable", "updated")
+	return resourceIsGuarded(cfg, r, resVarName, indentLevel, "updateable", "update")
 }
 
 // ResourceIsDeletable returns Go code that checks whether a resource can be
@@ -62,7 +62,7 @@ func ResourceIsUpdateable(
 //	if r.ko.Status.Status != nil {
 //	    if !ackutil.InStrings(*r.ko.Status.Status, []string{"ACTIVE", "AVAILABLE", "FAILED"}) {
 //	        return nil, ackrequeue.NeededAfter(
-//	            fmt.Errorf("resource is in %s state, cannot be deleted",
+//	            fmt.Errorf("resource is in %s state; waiting to delete (retry in 30s)",
 //	                *r.ko.Status.Status),
 //	            time.Duration(30)*time.Second,
 //	        )
@@ -76,7 +76,7 @@ func ResourceIsDeletable(
 	// Number of levels of indentation to use
 	indentLevel int,
 ) (string, error) {
-	return resourceIsGuarded(cfg, r, resVarName, indentLevel, "deletable", "deleted")
+	return resourceIsGuarded(cfg, r, resVarName, indentLevel, "deletable", "delete")
 }
 
 // resourceIsGuarded is the shared implementation for ResourceIsUpdateable and
@@ -89,8 +89,8 @@ func resourceIsGuarded(
 	indentLevel int,
 	// configKey is "updateable" or "deletable"
 	configKey string,
-	// opVerb is "updated" or "deleted" — used in the error message
-	opVerb string,
+	// opName is "update" or "delete" — used in the error message
+	opName string,
 ) (string, error) {
 	out := ""
 	resConfig := cfg.GetResourceConfig(r.Names.Original)
@@ -162,7 +162,7 @@ func resourceIsGuarded(
 		}
 		out += renderGuardBlock(
 			resVarName, *condCfg.Path, values, notIn,
-			requeueSeconds, opVerb, indentLevel,
+			requeueSeconds, opName, indentLevel,
 		)
 	}
 
@@ -180,7 +180,7 @@ func renderGuardBlock(
 	values []string,
 	notIn bool,
 	requeueSeconds int,
-	opVerb string,
+	opName string,
 	indentLevel int,
 ) string {
 	indent := strings.Repeat("\t", indentLevel)
@@ -196,7 +196,7 @@ func renderGuardBlock(
 	out += fmt.Sprintf("%sif %s != nil {\n", indent, fullPath)
 	out += fmt.Sprintf("%s\tif %sackutil.InStrings(*%s, %s) {\n", indent, negate, fullPath, valuesSlice)
 	out += fmt.Sprintf("%s\t\treturn nil, ackrequeue.NeededAfter(\n", indent)
-	out += fmt.Sprintf("%s\t\t\tfmt.Errorf(\"resource is in %%s state, cannot be %s\",\n", indent, opVerb)
+	out += fmt.Sprintf("%s\t\t\tfmt.Errorf(\"resource is in %%s state; waiting to %s (retry in %ds)\",\n", indent, opName, requeueSeconds)
 	out += fmt.Sprintf("%s\t\t\t\t*%s),\n", indent, fullPath)
 	out += fmt.Sprintf("%s\t\t\ttime.Duration(%d)*time.Second,\n", indent, requeueSeconds)
 	out += fmt.Sprintf("%s\t\t)\n", indent)
