@@ -134,3 +134,45 @@ func TestSyncedELBv2LoadBalancer(t *testing.T) {
 	require.NoError(err)
 	assert.Equal(expectedSyncedConditions, got)
 }
+
+func TestSyncedLambdaFunction_NotIn(t *testing.T) {
+	assert := assert.New(t)
+	require := require.New(t)
+
+	g := testutil.NewModelForServiceWithOptions(t, "lambda", &testutil.TestingModelOptions{
+		GeneratorConfigFile: "generator-not-in.yaml",
+	})
+	crd := testutil.GetCRDByName(t, g, "Function")
+	require.NotNil(crd)
+
+	expected := `
+	if r.ko.Status.State == nil {
+		return false, nil
+	}
+	stateCandidates := []string{"Pending", "Failed"}
+	if ackutil.InStrings(*r.ko.Status.State, stateCandidates) {
+		return false, nil
+	}
+`
+	got, err := code.ResourceIsSynced(
+		crd.Config(), crd, "r.ko", 1,
+	)
+	require.NoError(err)
+	assert.Equal(expected, got)
+}
+
+func TestSyncedLambdaFunction_InAndNotIn(t *testing.T) {
+	require := require.New(t)
+
+	g := testutil.NewModelForServiceWithOptions(t, "lambda", &testutil.TestingModelOptions{
+		GeneratorConfigFile: "generator-synced-in-and-not-in.yaml",
+	})
+	crd := testutil.GetCRDByName(t, g, "Function")
+	require.NotNil(crd)
+
+	_, err := code.ResourceIsSynced(
+		crd.Config(), crd, "r.ko", 1,
+	)
+	require.Error(err)
+	require.Contains(err.Error(), "only one of")
+}

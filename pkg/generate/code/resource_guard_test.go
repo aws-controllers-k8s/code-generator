@@ -167,7 +167,7 @@ func TestResourceIsUpdateable_EmptyIn(t *testing.T) {
 		crd.Config(), crd, "latest", 1,
 	)
 	require.Error(err)
-	require.Contains(err.Error(), "must not be empty")
+	require.Contains(err.Error(), "'in' and 'not_in' must not both be empty")
 }
 
 func TestResourceIsDeletable_MultipleConditions_CustomRequeue(t *testing.T) {
@@ -220,4 +220,95 @@ func TestResourceIsUpdateable_InvalidFieldPath(t *testing.T) {
 	)
 	require.Error(err)
 	require.Contains(err.Error(), "cannot find field")
+}
+
+func TestResourceIsGuarded_NotIn(t *testing.T) {
+	assert := assert.New(t)
+	require := require.New(t)
+
+	g := testutil.NewModelForServiceWithOptions(t, "lambda", &testutil.TestingModelOptions{
+		GeneratorConfigFile: "generator-not-in.yaml",
+	})
+	crd := testutil.GetCRDByName(t, g, "Function")
+	require.NotNil(crd)
+
+	expectedUpdate := "\n" + `	if latest.ko.Status.State != nil {
+		if ackutil.InStrings(*latest.ko.Status.State, []string{"Pending"}) {
+			return nil, ackrequeue.NeededAfter(
+				fmt.Errorf("resource is in %s state, cannot be updated",
+					*latest.ko.Status.State),
+				time.Duration(30)*time.Second,
+			)
+		}
+	}
+`
+	got, err := code.ResourceIsUpdateable(
+		crd.Config(), crd, "latest", 1,
+	)
+	require.NoError(err)
+	assert.Equal(expectedUpdate, got)
+
+	expectedDelete := "\n" + `	if r.ko.Status.State != nil {
+		if ackutil.InStrings(*r.ko.Status.State, []string{"Pending", "Inactive"}) {
+			return nil, ackrequeue.NeededAfter(
+				fmt.Errorf("resource is in %s state, cannot be deleted",
+					*r.ko.Status.State),
+				time.Duration(30)*time.Second,
+			)
+		}
+	}
+`
+	got, err = code.ResourceIsDeletable(
+		crd.Config(), crd, "r", 1,
+	)
+	require.NoError(err)
+	assert.Equal(expectedDelete, got)
+}
+
+func TestResourceIsUpdateable_InAndNotIn(t *testing.T) {
+	require := require.New(t)
+
+	g := testutil.NewModelForServiceWithOptions(t, "lambda", &testutil.TestingModelOptions{
+		GeneratorConfigFile: "generator-updateable-in-and-not-in.yaml",
+	})
+	crd := testutil.GetCRDByName(t, g, "Function")
+	require.NotNil(crd)
+
+	_, err := code.ResourceIsUpdateable(
+		crd.Config(), crd, "latest", 1,
+	)
+	require.Error(err)
+	require.Contains(err.Error(), "only one of 'in' and 'not_in'")
+}
+
+func TestResourceIsUpdateable_NoInOrNotIn(t *testing.T) {
+	require := require.New(t)
+
+	g := testutil.NewModelForServiceWithOptions(t, "lambda", &testutil.TestingModelOptions{
+		GeneratorConfigFile: "generator-updateable-no-in-or-not-in.yaml",
+	})
+	crd := testutil.GetCRDByName(t, g, "Function")
+	require.NotNil(crd)
+
+	_, err := code.ResourceIsUpdateable(
+		crd.Config(), crd, "latest", 1,
+	)
+	require.Error(err)
+	require.Contains(err.Error(), "'in' and 'not_in' must not both be empty")
+}
+
+func TestResourceIsDeletable_EmptyNotIn(t *testing.T) {
+	require := require.New(t)
+
+	g := testutil.NewModelForServiceWithOptions(t, "lambda", &testutil.TestingModelOptions{
+		GeneratorConfigFile: "generator-deletable-empty-not-in.yaml",
+	})
+	crd := testutil.GetCRDByName(t, g, "Function")
+	require.NotNil(crd)
+
+	_, err := code.ResourceIsDeletable(
+		crd.Config(), crd, "r", 1,
+	)
+	require.Error(err)
+	require.Contains(err.Error(), "'in' and 'not_in' must not both be empty")
 }
