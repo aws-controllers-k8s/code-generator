@@ -284,6 +284,53 @@ func ResolveReferencesForField(field *model.Field, sourceVarName string, indentL
 	return iterOut, nil
 }
 
+// ResolveReferences returns Go code that resolves every reference field of a
+// resource. A reference that cannot be resolved does not stop the ones after
+// it from being resolved; the first error is returned once all were tried.
+//
+// Sample output:
+//
+//	var resolveErr error
+//	if fieldHasReferences, err := rm.resolveReferenceForSecurityGroupIDs(ctx, apiReader, ko); err != nil {
+//		resourceHasReferences = resourceHasReferences || fieldHasReferences
+//		if resolveErr == nil {
+//			resolveErr = err
+//		}
+//	} else {
+//		resourceHasReferences = resourceHasReferences || fieldHasReferences
+//	}
+//
+//	if resolveErr != nil {
+//		return &resource{ko}, resourceHasReferences, resolveErr
+//	}
+func ResolveReferences(r *model.CRD, sourceVarName string, indentLevel int) string {
+	indent := strings.Repeat("\t", indentLevel)
+
+	out := fmt.Sprintf("%svar resolveErr error\n", indent)
+	for _, fieldName := range r.SortedFieldNames() {
+		field := r.Fields[fieldName]
+		if !field.HasReference() {
+			continue
+		}
+		out += fmt.Sprintf(
+			"%sif fieldHasReferences, err := rm.resolveReferenceFor%s(ctx, apiReader, %s); err != nil {\n",
+			indent, field.FieldPathWithUnderscore(), sourceVarName,
+		)
+		out += fmt.Sprintf("%s\tresourceHasReferences = resourceHasReferences || fieldHasReferences\n", indent)
+		out += fmt.Sprintf("%s\tif resolveErr == nil {\n", indent)
+		out += fmt.Sprintf("%s\t\tresolveErr = err\n", indent)
+		out += fmt.Sprintf("%s\t}\n", indent)
+		out += fmt.Sprintf("%s} else {\n", indent)
+		out += fmt.Sprintf("%s\tresourceHasReferences = resourceHasReferences || fieldHasReferences\n", indent)
+		out += fmt.Sprintf("%s}\n\n", indent)
+	}
+	out += fmt.Sprintf("%sif resolveErr != nil {\n", indent)
+	out += fmt.Sprintf("%s\treturn &resource{%s}, resourceHasReferences, resolveErr\n", indent, sourceVarName)
+	out += fmt.Sprintf("%s}\n", indent)
+
+	return out
+}
+
 // ClearResolvedReferencesForField returns Go code that iterates over all
 // references within an AWSResource and, if the reference is non-nil, sets the
 // respective concrete value to nil.
