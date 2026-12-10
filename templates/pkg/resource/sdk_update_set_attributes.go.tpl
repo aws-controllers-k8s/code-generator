@@ -23,7 +23,7 @@ func (rm *resourceManager) sdkUpdate(
 		panic("Required field in SetAttributes input shape missing!")
 	}
 
-	input, err := rm.newSetAttributesRequestPayload(desired)
+	input, err := rm.newSetAttributesRequestPayload(ctx, desired)
 	if err != nil {
 		return nil, err
 	}
@@ -79,6 +79,7 @@ return rm.{{ $customCheckMethod }}(r)
 // newSetAttributesRequestPayload returns SDK-specific struct for the HTTP
 // request payload of the SetAttributes API call for the resource
 func (rm *resourceManager) newSetAttributesRequestPayload(
+	ctx context.Context,
 	r *resource,
 ) (*svcsdk.{{ .CRD.Ops.SetAttributes.InputRef.Shape.ShapeName }}, error) {
 	res := &svcsdk.{{ .CRD.Ops.SetAttributes.InputRef.Shape.ShapeName }}{}

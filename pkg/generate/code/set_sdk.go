@@ -194,16 +194,8 @@ func SetSDK(
 			fieldNames := names.New(fieldName)
 			if !fieldConfig.IsReadOnly {
 				sourceAdaptedVarName := sourceVarName + cfg.PrefixConfig.SpecField + "." + fieldNames.Camel
-				out += fmt.Sprintf(
-					"%sif %s != nil {\n",
-					indent, sourceAdaptedVarName,
-				)
-				out += fmt.Sprintf(
-					"%s\tattrMap[\"%s\"] = *%s\n",
-					indent, fieldName, sourceAdaptedVarName,
-				)
-				out += fmt.Sprintf(
-					"%s}\n", indent,
+				out += setSDKAttrMapEntry(
+					fieldName, fieldConfig, sourceAdaptedVarName, indentLevel,
 				)
 			}
 		}
@@ -786,16 +778,8 @@ func SetSDKSetAttributes(
 				fieldNames := names.New(fieldName)
 				if !fieldConfig.IsReadOnly {
 					sourceAdaptedVarName := sourceVarName + cfg.PrefixConfig.SpecField + "." + fieldNames.Camel
-					out += fmt.Sprintf(
-						"%sif %s != nil {\n",
-						indent, sourceAdaptedVarName,
-					)
-					out += fmt.Sprintf(
-						"%s\tattrMap[\"%s\"] = *%s\n",
-						indent, fieldName, sourceAdaptedVarName,
-					)
-					out += fmt.Sprintf(
-						"%s}\n", indent,
+					out += setSDKAttrMapEntry(
+						fieldName, fieldConfig, sourceAdaptedVarName, indentLevel,
 					)
 				}
 			}
@@ -1273,6 +1257,57 @@ func setSDKForSecret(
 		)
 	}
 	out += fmt.Sprintf("%s\t}\n", indent)
+	return out
+}
+
+// setSDKAttrMapEntry returns the Go code that adds one unpacked attribute
+// field to the `attrMap` variable used to build an Attributes map in an Input
+// shape.
+//
+// For a plain attribute field the output looks like this:
+//
+//	if r.ko.Spec.PlatformPrincipal != nil {
+//		attrMap["PlatformPrincipal"] = *r.ko.Spec.PlatformPrincipal
+//	}
+//
+// For an attribute field configured with `is_secret: true`, the CR field is a
+// SecretKeyReference and the value is read from the Kubernetes Secret:
+//
+//	if r.ko.Spec.PlatformCredential != nil {
+//		tmpSecret, err := rm.rr.SecretValueFromReference(ctx, r.ko.Spec.PlatformCredential)
+//		if err != nil {
+//			return nil, ackrequeue.Needed(err)
+//		}
+//		if tmpSecret != "" {
+//			attrMap["PlatformCredential"] = tmpSecret
+//		}
+//	}
+func setSDKAttrMapEntry(
+	// The name of the attribute key in the Attributes map
+	attrName string,
+	fieldConfig *ackgenconfig.FieldConfig,
+	// The CR field that we access our source value from
+	sourceVarName string,
+	indentLevel int,
+) string {
+	out := ""
+	indent := strings.Repeat("\t", indentLevel)
+	out += fmt.Sprintf("%sif %s != nil {\n", indent, sourceVarName)
+	if fieldConfig != nil && fieldConfig.IsSecret {
+		out += setSDKForSecret(
+			nil, nil,
+			"",
+			fmt.Sprintf("attrMap[%q]", attrName),
+			sourceVarName,
+			indentLevel,
+		)
+	} else {
+		out += fmt.Sprintf(
+			"%s\tattrMap[%q] = *%s\n",
+			indent, attrName, sourceVarName,
+		)
+	}
+	out += fmt.Sprintf("%s}\n", indent)
 	return out
 }
 

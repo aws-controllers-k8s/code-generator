@@ -5976,3 +5976,29 @@ func TestSetResource_OpenSearchServerless_LifecyclePolicy_PopulateResourceFromAn
 	assert.NotContains(got, `required field missing: type`)
 	assert.NotContains(got, "Spec.Type")
 }
+
+func TestSetResource_SNS_PlatformApplication_GetAttributes_SecretAttribute(t *testing.T) {
+	assert := assert.New(t)
+	require := require.New(t)
+
+	g := testutil.NewModelForServiceWithOptions(t, "sns", &testutil.TestingModelOptions{
+		GeneratorConfigFile: "generator-secret-attribute.yaml",
+	})
+
+	crd := testutil.GetCRDByName(t, g, "PlatformApplication")
+	require.NotNil(crd)
+
+	// PlatformCredential is a SecretKeyReference (is_secret: true), so the
+	// value in the GetAttributes response must never be copied into the CR.
+	expected := `
+	f1, ok := resp.Attributes["PlatformPrincipal"]
+	if ok {
+		ko.Spec.PlatformPrincipal = &f1
+	} else {
+		ko.Spec.PlatformPrincipal = nil
+	}
+`
+	got, err := code.SetResourceGetAttributes(crd.Config(), crd, "resp", "ko", 1)
+	require.NoError(err)
+	assert.Equal(expected, got)
+}

@@ -1070,6 +1070,13 @@ func SetResourceGetAttributes(
 			continue
 		}
 
+		if fieldConfig.IsSecret {
+			// The CR field is a SecretKeyReference. The value returned by
+			// AWS (if any) must never be copied into the CR, so we leave the
+			// reference supplied by the user unchanged.
+			continue
+		}
+
 		fieldNames := names.New(fieldName)
 		if !fieldConfig.IsReadOnly {
 			adaptiveTargetVarName = targetVarName + cfg.PrefixConfig.SpecField

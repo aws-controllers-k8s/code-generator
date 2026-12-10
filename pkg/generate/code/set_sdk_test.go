@@ -7128,3 +7128,58 @@ func Test_SetSDK_OpenSearchServerless_LifecyclePolicy_newListRequestPayload_NoIn
 	assert.Equal("\n", got)
 	assert.NotContains(got, "res.Identifiers")
 }
+
+func TestSetSDK_SNS_PlatformApplication_SecretAttribute(t *testing.T) {
+	assert := assert.New(t)
+	require := require.New(t)
+
+	g := testutil.NewModelForServiceWithOptions(t, "sns", &testutil.TestingModelOptions{
+		GeneratorConfigFile: "generator-secret-attribute.yaml",
+	})
+
+	crd := testutil.GetCRDByName(t, g, "PlatformApplication")
+	require.NotNil(crd)
+
+	// PlatformCredential is an unpacked attribute with is_secret: true, so it
+	// must be a SecretKeyReference and its value must be read from the
+	// Secret when building the Attributes map.
+	assert.Equal("*ackv1alpha1.SecretKeyReference", crd.Fields["PlatformCredential"].GoType)
+	assert.Equal("*string", crd.Fields["PlatformPrincipal"].GoType)
+
+	expectedAttrMap := `
+	attrMap := map[string]string{}
+	if r.ko.Spec.PlatformCredential != nil {
+		tmpSecret, err := rm.rr.SecretValueFromReference(ctx, r.ko.Spec.PlatformCredential)
+		if err != nil {
+			return nil, ackrequeue.Needed(err)
+		}
+		if tmpSecret != "" {
+			attrMap["PlatformCredential"] = tmpSecret
+		}
+	}
+	if r.ko.Spec.PlatformPrincipal != nil {
+		attrMap["PlatformPrincipal"] = *r.ko.Spec.PlatformPrincipal
+	}
+	if len(attrMap) > 0 {
+		res.Attributes = attrMap
+	}
+`
+	got, err := code.SetSDK(crd.Config(), crd, model.OpTypeCreate, "r.ko", "res", 1)
+	require.NoError(err)
+	assert.Equal(expectedAttrMap+`	if r.ko.Spec.Name != nil {
+		res.Name = r.ko.Spec.Name
+	}
+	if r.ko.Spec.Platform != nil {
+		res.Platform = r.ko.Spec.Platform
+	}
+`, got)
+
+	got, err = code.SetSDKSetAttributes(crd.Config(), crd, "r.ko", "res", 1)
+	require.NoError(err)
+	assert.Equal("\n"+expectedAttrMap[1:]+`	if r.ko.Status.ACKResourceMetadata != nil && r.ko.Status.ACKResourceMetadata.ARN != nil {
+		res.PlatformApplicationArn = aws.String(string(*r.ko.Status.ACKResourceMetadata.ARN))
+	} else {
+		res.PlatformApplicationArn = aws.String(rm.ARNFromName(*r.ko.Spec.Name))
+	}
+`, got)
+}

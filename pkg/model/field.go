@@ -592,6 +592,13 @@ func newFieldRecurse(
 				memberFields[cleanMemberNames.Camel] = memberField
 			}
 		}
+	} else if cfg != nil && cfg.IsSecret {
+		// Fields without an SDK shape (for example, unpacked attributes
+		// configured with `is_secret: true`) are SecretKeyReferences.
+		gte = "SecretKeyReference"
+		gt = "*ackv1alpha1.SecretKeyReference"
+		gtwp = "*ackv1alpha1.SecretKeyReference"
+		shapeRef = simpleStringShapeRef
 	} else {
 		gte = "string"
 		gt = "*string"
