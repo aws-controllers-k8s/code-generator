@@ -224,6 +224,9 @@ var (
 		"GoCodeResolveReference": func(f *ackmodel.Field, sourceVarName string, indentLevel int) (string, error) {
 			return code.ResolveReferencesForField(f, sourceVarName, indentLevel)
 		},
+		"GoCodeResolveReferences": func(r *ackmodel.CRD, sourceVarName string, indentLevel int) string {
+			return code.ResolveReferences(r, sourceVarName, indentLevel)
+		},
 		"GoCodeClearResolvedReferences": func(f *ackmodel.Field, targetVarName string, indentLevel int) (string, error) {
 			return code.ClearResolvedReferencesForField(f, targetVarName, indentLevel)
 		},

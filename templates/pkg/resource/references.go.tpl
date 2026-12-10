@@ -117,17 +117,7 @@ func (rm *resourceManager) ResolveReferences(
 {{- if $hookCode := Hook .CRD "references_pre_resolve" }}
 {{ $hookCode }}
 {{- end }}
-	{{ range $fieldName := .CRD.SortedFieldNames -}}
-	{{ $field := (index $.CRD.Fields $fieldName) -}}
-	{{ if $field.HasReference -}}
-	if fieldHasReferences, err := rm.resolveReferenceFor{{ $field.FieldPathWithUnderscore }}(ctx, apiReader, ko); err != nil {
-		return &resource{ko}, (resourceHasReferences || fieldHasReferences), err
-	} else {
-		resourceHasReferences = resourceHasReferences || fieldHasReferences
-	}
-
-	{{ end -}}
-	{{ end -}}
+{{ GoCodeResolveReferences .CRD "ko" 1 }}
 {{- if $hookCode := Hook .CRD "references_post_resolve" }}
 {{ $hookCode }}
 {{- end }}
