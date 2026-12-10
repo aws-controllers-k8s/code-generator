@@ -183,6 +183,15 @@ enableCARM: true
 # Allow cross-namespace references and field exports (default = false).
 enableCrossNamespace: false
 
+# Enable Lazy Bind Reconcilers (default = false). When enabled, defers reconciler
+# binding for missing CRDs until they become available, allowing the controller to
+# start serving installed CRDs immediately instead of crash-looping.
+lazyBindReconcilers: false
+
+# How often to check for missing CRDs, as a Go duration (e.g. "10s", "1m").
+# Only used when lazyBindReconcilers is true.
+lazyBindRetryInterval: "10s"
+
 # Configuration for feature gates.  These are optional controller features that
 # can be individually enabled ("true") or disabled ("false") by adding key/value
 # pairs below.
