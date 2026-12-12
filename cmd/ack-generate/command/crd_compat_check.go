@@ -124,12 +124,6 @@ func runCRDCompat(w io.Writer, baseRef string, dirs []string, output string) (bo
 	if err != nil {
 		return false, err
 	}
-	if len(head) == 0 {
-		if text {
-			fmt.Fprintln(w, "No CRD files found, nothing to check.")
-		}
-		return false, fmt.Errorf("no CRD files found in %v", dirs)
-	}
 	base, err := baseCRDFiles(baseRef, dirs)
 	if err != nil {
 		return false, err
@@ -168,46 +162,41 @@ func runCRDCompat(w io.Writer, baseRef string, dirs []string, output string) (bo
 			}
 			return nil
 		}
-		newData, err = onlyDocument(file, newData)
+		newCRD, isCRD, reason, err := parseCRD(file, newData)
 		if err != nil {
 			return false, err
 		}
-		var newCRD v1.CustomResourceDefinition
-		if err := yaml.Unmarshal(newData, &newCRD); err != nil {
-			if err := skip(fmt.Sprintf("not a valid CRD (%v)", err)); err != nil {
-				return false, err
-			}
-			continue
-		}
-		if newCRD.Kind != "CustomResourceDefinition" {
-			if err := skip(fmt.Sprintf("not a CRD (kind=%s)", newCRD.Kind)); err != nil {
+		if !isCRD {
+			if err := skip(reason); err != nil {
 				return false, err
 			}
 			continue
 		}
 		kind := newCRD.Spec.Names.Kind
 
-		if !base[file] {
+		// A file that was not a CRD at the base (or did not exist) adds the
+		// kind: there are no old versions to compare.
+		var oldCRD v1.CustomResourceDefinition
+		wasCRD := false
+		if base[file] {
+			if oldCRD, wasCRD, err = baseCRD(baseRef, file); err != nil {
+				return false, err
+			}
+		}
+		if !wasCRD {
 			res.AddFile(crdcompat.FileResult{File: file, Kind: kind, Status: crdcompat.FileNew})
 			res.AddChanges(crdcompat.CRDAdded(file, kind))
 			res.AddSensitive(crdcompat.NewCRDSensitiveFields(file, kind, firstSchema(newCRD))...)
 			if text {
-				fmt.Fprintf(w, "NEW  %s (not in %s)\n", file, baseRef)
+				where := "not in"
+				if base[file] {
+					where = "not a CRD in"
+				}
+				fmt.Fprintf(w, "NEW  %s (%s %s)\n", file, where, baseRef)
 			}
 			continue
 		}
 
-		oldData, err := gitShow(baseRef, file)
-		if err != nil {
-			return false, err
-		}
-		if oldData, err = onlyDocument(file, oldData); err != nil {
-			return false, fmt.Errorf("%w at %s", err, baseRef)
-		}
-		var oldCRD v1.CustomResourceDefinition
-		if err := yaml.Unmarshal(oldData, &oldCRD); err != nil {
-			return false, fmt.Errorf("parsing old %s at %s: %w", file, baseRef, err)
-		}
 		report, err := crdcompatkro.CompareVersions(oldCRD.Spec.Versions, newCRD.Spec.Versions)
 		if err != nil {
 			return false, fmt.Errorf("comparing %s: %w", file, err)
@@ -254,6 +243,7 @@ func runCRDCompat(w io.Writer, baseRef string, dirs []string, output string) (bo
 		}
 	}
 
+	removed := 0
 	for _, file := range sortedKeys(base) {
 		if onDisk[file] {
 			continue
@@ -266,12 +256,22 @@ func runCRDCompat(w io.Writer, baseRef string, dirs []string, output string) (bo
 			// It was not a CRD at the base either, so nothing was lost.
 			continue
 		}
+		removed++
 		kind := oldCRD.Spec.Names.Kind
 		res.AddFile(crdcompat.FileResult{File: file, Kind: kind, Status: crdcompat.FileDeleted})
 		res.AddChanges(crdcompat.CRDRemoved(file, kind))
 		if text {
 			fmt.Fprintf(w, "FAIL %s\n  BREAKING: CRD removed (in %s, not on disk)\n", file, baseRef)
 		}
+	}
+
+	// No files on disk is an error, unless CRDs were there at the base: then
+	// the run reports them removed (a PR that deletes every CRD).
+	if len(head) == 0 && removed == 0 {
+		if text {
+			fmt.Fprintln(w, "No CRD files found, nothing to check.")
+		}
+		return false, fmt.Errorf("no CRD files found in %v", dirs)
 	}
 
 	if text {
@@ -392,40 +392,58 @@ func baseCRD(ref, file string) (v1.CustomResourceDefinition, bool, error) {
 	if err != nil {
 		return crd, false, err
 	}
-	if data, err = onlyDocument(file, data); err != nil {
+	crd, ok, _, err := parseCRD(file, data)
+	if err != nil {
 		return crd, false, fmt.Errorf("%w at %s", err, ref)
 	}
-	if err := yaml.Unmarshal(data, &crd); err != nil || crd.Kind != "CustomResourceDefinition" {
-		return crd, false, nil
-	}
-	return crd, true, nil
+	return crd, ok, nil
 }
 
-// onlyDocument returns the one non-empty YAML document in data (or an empty
-// one). yaml.Unmarshal reads only the first document, so a second CRD in a
-// file would go unchecked: more than one non-empty document is an error.
-// A document holding only comments or whitespace is empty.
-func onlyDocument(file string, data []byte) ([]byte, error) {
+const crdKind = "CustomResourceDefinition"
+
+// parseCRD reports whether data is a CRD and, if not, why (reason). A
+// document holding only comments or whitespace is empty and ignored.
+// yaml.Unmarshal reads only the first document, so a second CRD in a file
+// would go unchecked: a file with a CRD among several non-empty documents is
+// an error. A file whose documents include no CRD is simply not a CRD.
+func parseCRD(file string, data []byte) (v1.CustomResourceDefinition, bool, string, error) {
+	var crd v1.CustomResourceDefinition
+	var docs [][]byte
 	r := k8syaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(data)))
-	var found []byte
-	n := 0
 	for {
 		doc, err := r.Read()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("reading %s: %w", file, err)
+			return crd, false, fmt.Sprintf("not valid YAML (%v)", err), nil
 		}
-		if emptyDocument(doc) {
-			continue
+		if !emptyDocument(doc) {
+			docs = append(docs, doc)
 		}
-		if n++; n > 1 {
-			return nil, fmt.Errorf("multiple YAML documents in %s; one CRD per file is required", file)
-		}
-		found = doc
 	}
-	return found, nil
+	if len(docs) > 1 {
+		for _, doc := range docs {
+			var meta struct {
+				Kind string `json:"kind"`
+			}
+			if yaml.Unmarshal(doc, &meta) == nil && meta.Kind == crdKind {
+				return crd, false, "", fmt.Errorf("multiple YAML documents in %s; one CRD per file is required", file)
+			}
+		}
+		return crd, false, fmt.Sprintf("not a CRD (%d YAML documents)", len(docs)), nil
+	}
+	var doc []byte
+	if len(docs) == 1 {
+		doc = docs[0]
+	}
+	if err := yaml.Unmarshal(doc, &crd); err != nil {
+		return crd, false, fmt.Sprintf("not a valid CRD (%v)", err), nil
+	}
+	if crd.Kind != crdKind {
+		return crd, false, fmt.Sprintf("not a CRD (kind=%s)", crd.Kind), nil
+	}
+	return crd, true, "", nil
 }
 
 func emptyDocument(doc []byte) bool {
