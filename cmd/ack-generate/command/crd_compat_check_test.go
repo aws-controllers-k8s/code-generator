@@ -467,3 +467,87 @@ func TestCRDCompatAddedUnderPreserveUnknownFields(t *testing.T) {
 	assert.Equal(t, "spec.x", res.Buckets[crdcompat.BucketValidationTightened][0].Field)
 	assert.Empty(t, res.Buckets[crdcompat.BucketAddedOptionalSpec])
 }
+
+// A file that was not a CRD at the base and is one now adds the kind.
+func TestCRDCompatBaseFileBecomesCRD(t *testing.T) {
+	for name, old := range map[string]string{
+		"kustomization":   "resources: []\n",
+		"two documents":   "a: 1\n---\nb: 2\n",
+		"unparsable YAML": "a: [\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			newRepo(t)
+			file := crdDir + "/widgets.yaml"
+			require.NoError(t, os.MkdirAll(crdDir, 0o755))
+			require.NoError(t, os.WriteFile(file, []byte(old), 0o644))
+			commitAll(t)
+			writeCRD(t, file, "Widget", map[string]v1.JSONSchemaProps{"name": str()})
+
+			res, breaking := runJSON(t, "main")
+			assert.False(t, breaking)
+			assert.Equal(t, []crdcompat.FileResult{{File: file, Kind: "Widget", Status: crdcompat.FileNew}}, res.Files)
+			assert.Equal(t, []crdcompat.Change{crdcompat.CRDAdded(file, "Widget")}, res.Buckets[crdcompat.BucketCRDAdded])
+
+			var text bytes.Buffer
+			_, err := runCRDCompat(&text, "main", []string{crdDir}, "text")
+			require.NoError(t, err)
+			assert.Contains(t, text.String(), "NEW  "+file+" (not a CRD in main)\n")
+		})
+	}
+}
+
+// Several documents are an error only in a file that holds a CRD.
+func TestCRDCompatMultipleDocumentsWithoutACRD(t *testing.T) {
+	spec := map[string]v1.JSONSchemaProps{"name": str()}
+	multi := []byte("a: 1\n---\nkind: ConfigMap\n")
+	t.Run("on disk", func(t *testing.T) {
+		newRepo(t)
+		writeCRD(t, crdDir+"/widgets.yaml", "Widget", spec)
+		commitAll(t)
+		require.NoError(t, os.WriteFile(crdDir+"/values.yaml", multi, 0o644))
+		res, breaking := runJSON(t, "main")
+		assert.False(t, breaking)
+		assert.Contains(t, res.Files, crdcompat.FileResult{File: crdDir + "/values.yaml", Status: crdcompat.FileSkipped,
+			Reason: "not a CRD (2 YAML documents)"})
+	})
+	t.Run("at the base, deleted on disk", func(t *testing.T) {
+		newRepo(t)
+		writeCRD(t, crdDir+"/widgets.yaml", "Widget", spec)
+		require.NoError(t, os.WriteFile(crdDir+"/values.yaml", multi, 0o644))
+		commitAll(t)
+		require.NoError(t, os.Remove(crdDir+"/values.yaml"))
+		res, breaking := runJSON(t, "main")
+		assert.False(t, breaking)
+		assert.Equal(t, []crdcompat.FileResult{{File: crdDir + "/widgets.yaml", Kind: "Widget", Status: crdcompat.FileUnchanged}}, res.Files)
+	})
+	t.Run("a separator with a comment", func(t *testing.T) {
+		newRepo(t)
+		file := crdDir + "/widgets.yaml"
+		writeCRD(t, file, "Widget", spec)
+		data, err := os.ReadFile(file)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(file, append([]byte("--- # generated\n"), data...), 0o644))
+		commitAll(t)
+		res := runJSONDirs(t, crdDir)
+		assert.Equal(t, []crdcompat.FileResult{{File: file, Kind: "Widget", Status: crdcompat.FileUnchanged}}, res.Files)
+	})
+}
+
+// A PR that deletes every CRD file reports the CRDs removed, not "no CRD files".
+func TestCRDCompatAllCRDsDeleted(t *testing.T) {
+	newRepo(t)
+	writeCRD(t, crdDir+"/widgets.yaml", "Widget", map[string]v1.JSONSchemaProps{"name": str()})
+	commitAll(t)
+	require.NoError(t, os.RemoveAll("config"))
+
+	res, breaking := runJSON(t, "main")
+	assert.True(t, breaking)
+	assert.Equal(t, []crdcompat.Change{crdcompat.CRDRemoved(crdDir+"/widgets.yaml", "Widget")},
+		res.Buckets[crdcompat.BucketCRDRemoved])
+
+	var text bytes.Buffer
+	breaking, err := runCRDCompat(&text, "main", []string{crdDir}, "text")
+	require.NoError(t, err)
+	assert.True(t, breaking)
+	assert.Contains(t, text.String(), "FAIL "+crdDir+"/widgets.yaml\n  BREAKING: CRD removed (in main, not on disk)\n")
+}
