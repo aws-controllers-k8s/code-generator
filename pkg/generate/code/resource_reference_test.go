@@ -155,7 +155,7 @@ func Test_ResolveReferencesForField_SingleReference(t *testing.T) {
 			return hasReferences, err
 		}
 		obj := &svcapitypes.API{}
-		if err := getReferencedResourceState_API(ctx, apiReader, obj, *arr.Name, namespace); err != nil {
+		if err := getReferencedResourceState_API(ctx, apiReader, obj, *arr.Name, namespace, ko.GetDeletionTimestamp() != nil); err != nil {
 			return hasReferences, err
 		}
 		ko.Spec.APIID = (*string)(obj.Status.APIID)
@@ -196,7 +196,7 @@ func Test_ResolveReferencesForField_ReferencingARN(t *testing.T) {
 			return hasReferences, err
 		}
 		obj := &svcapitypes.Policy{}
-		if err := getReferencedResourceState_Policy(ctx, apiReader, obj, *arr.Name, namespace); err != nil {
+		if err := getReferencedResourceState_Policy(ctx, apiReader, obj, *arr.Name, namespace, ko.GetDeletionTimestamp() != nil); err != nil {
 			return hasReferences, err
 		}
 		ko.Spec.PermissionsBoundary = (*string)(obj.Status.ACKResourceMetadata.ARN)
@@ -238,7 +238,7 @@ func Test_ResolveReferencesForField_SliceOfReferences(t *testing.T) {
 				return hasReferences, err
 			}
 			obj := &ec2apitypes.SecurityGroup{}
-			if err := getReferencedResourceState_SecurityGroup(ctx, apiReader, obj, *arr.Name, namespace); err != nil {
+			if err := getReferencedResourceState_SecurityGroup(ctx, apiReader, obj, *arr.Name, namespace, ko.GetDeletionTimestamp() != nil); err != nil {
 				return hasReferences, err
 			}
 			if ko.Spec.SecurityGroupIDs == nil {
@@ -284,7 +284,7 @@ func Test_ResolveReferencesForField_NestedSingleReference(t *testing.T) {
 				return hasReferences, err
 			}
 			obj := &svcapitypes.API{}
-			if err := getReferencedResourceState_API(ctx, apiReader, obj, *arr.Name, namespace); err != nil {
+			if err := getReferencedResourceState_API(ctx, apiReader, obj, *arr.Name, namespace, ko.GetDeletionTimestamp() != nil); err != nil {
 				return hasReferences, err
 			}
 			ko.Spec.JWTConfiguration.Issuer = (*string)(obj.Status.APIID)
@@ -330,7 +330,7 @@ func Test_ResolveReferencesForField_SingleReference_DeeplyNested(t *testing.T) {
 					return hasReferences, err
 				}
 				obj := &svcapitypes.Bucket{}
-				if err := getReferencedResourceState_Bucket(ctx, apiReader, obj, *arr.Name, namespace); err != nil {
+				if err := getReferencedResourceState_Bucket(ctx, apiReader, obj, *arr.Name, namespace, ko.GetDeletionTimestamp() != nil); err != nil {
 					return hasReferences, err
 				}
 				ko.Spec.Logging.LoggingEnabled.TargetBucket = (*string)(obj.Spec.Name)
@@ -376,7 +376,7 @@ func Test_ResolveReferencesForField_SingleReference_WithinSlice(t *testing.T) {
 				return hasReferences, err
 			}
 			obj := &svcapitypes.InternetGateway{}
-			if err := getReferencedResourceState_InternetGateway(ctx, apiReader, obj, *arr.Name, namespace); err != nil {
+			if err := getReferencedResourceState_InternetGateway(ctx, apiReader, obj, *arr.Name, namespace, ko.GetDeletionTimestamp() != nil); err != nil {
 				return hasReferences, err
 			}
 			ko.Spec.Routes[f0idx].GatewayID = (*string)(obj.Status.InternetGatewayID)
@@ -425,7 +425,7 @@ func Test_ResolveReferencesForField_SingleReference_WithinMultipleSlices(t *test
 								return hasReferences, err
 							}
 							obj := &svcapitypes.Bucket{}
-							if err := getReferencedResourceState_Bucket(ctx, apiReader, obj, *arr.Name, namespace); err != nil {
+							if err := getReferencedResourceState_Bucket(ctx, apiReader, obj, *arr.Name, namespace, ko.GetDeletionTimestamp() != nil); err != nil {
 								return hasReferences, err
 							}
 							ko.Spec.Notification.LambdaFunctionConfigurations[f0idx].Filter.Key.FilterRules[f1idx].Value = (*string)(obj.Spec.Name)
