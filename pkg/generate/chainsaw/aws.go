@@ -923,11 +923,15 @@ func (a *awsAPI) checks(
 			}
 			checks = append(checks, awsCheck{Key: k, Command: command, Expected: toAWS(v, r.ref)})
 			checked = append(checked, k)
+			unchecked = append(unchecked, missingMembers(k, v, r.ref)...)
 			continue
 		}
-		if _, ok := a.members[k]; ok {
+		if member, ok := a.members[k]; ok {
 			described[k] = v
 			checked = append(checked, k)
+			if !isRef {
+				unchecked = append(unchecked, missingMembers(k, v, a.memberRefs[member])...)
+			}
 			continue
 		}
 		unchecked = append(unchecked, k)
@@ -1141,10 +1145,12 @@ func (a *awsAPI) query(
 		ref := a.memberRefs[member]
 		value := toAWS(spec[k], ref)
 		if k == tagJSON && ref.Shape.Type == "list" {
-			// AWS also returns ACK's system tags, which the spec doesn't hold
+			// AWS also returns ACK's system tags, and its own aws: ones, e.g.
+			// the launch template an instance came from, which the spec
+			// doesn't hold
 			selects = append(selects, fmt.Sprintf(
-				"%s: sort_by(%s[?!starts_with(%s, `\"services.k8s.aws/\"`)], &%s)",
-				k, member, tagKey, tagKey,
+				"%s: sort_by(%s[?!starts_with(%s, `\"services.k8s.aws/\"`) && !starts_with(%s, `\"aws:\"`)], &%s)",
+				k, member, tagKey, tagKey, tagKey,
 			), fmt.Sprintf(
 				"systemTags: sort(%s[?starts_with(%s, `\"services.k8s.aws/\"`)].%s)",
 				member, tagKey, tagKey,
@@ -1191,10 +1197,17 @@ func projection(v interface{}, ref *awssdkmodel.ShapeRef) string {
 		}
 		var selects []string
 		for _, k := range sortedKeys(m) {
-			member := memberName(ref.Shape, k)
+			member, ok := shapeMember(ref.Shape, k)
+			if !ok {
+				// The output doesn't have it, so it can't be checked
+				continue
+			}
 			selects = append(selects, fmt.Sprintf(
 				"%s: %s%s", member, member, projection(m[k], ref.Shape.MemberRefs[member]),
 			))
+		}
+		if len(selects) == 0 {
+			return ""
 		}
 		return ".{" + strings.Join(selects, ", ") + "}"
 	case "list":
@@ -1233,7 +1246,11 @@ func toAWS(v interface{}, ref *awssdkmodel.ShapeRef) interface{} {
 		}
 		out := map[string]interface{}{}
 		for k, mv := range m {
-			member := memberName(ref.Shape, k)
+			member, ok := shapeMember(ref.Shape, k)
+			if !ok {
+				// Left out of the projection too
+				continue
+			}
 			out[member] = toAWS(mv, ref.Shape.MemberRefs[member])
 		}
 		return out
@@ -1262,6 +1279,55 @@ func toAWS(v interface{}, ref *awssdkmodel.ShapeRef) interface{} {
 }
 
 // memberName returns the member of a structure that a CR JSON key holds.
+// shapeMember returns shape's member for a spec key, and whether it has one.
+// A structure only has members the API defines, so a spec key it lacks is a
+// field the output doesn't return, e.g. a launch's EBS volume size, which
+// DescribeInstances' block device mappings don't hold.
+func shapeMember(shape *awssdkmodel.Shape, jsonKey string) (string, bool) {
+	member := memberName(shape, jsonKey)
+	_, ok := shape.MemberRefs[member]
+	return member, ok
+}
+
+// missingMembers returns the paths, under prefix, of the keys in v that the
+// structures of ref don't have, so a check of v leaves them out.
+func missingMembers(prefix string, v interface{}, ref *awssdkmodel.ShapeRef) []string {
+	if ref == nil || ref.Shape == nil {
+		return nil
+	}
+	var out []string
+	switch ref.Shape.Type {
+	case "structure":
+		m, ok := v.(map[string]interface{})
+		if !ok {
+			return nil
+		}
+		for _, k := range sortedKeys(m) {
+			member, ok := shapeMember(ref.Shape, k)
+			if !ok {
+				out = append(out, prefix+"."+k)
+				continue
+			}
+			out = append(out, missingMembers(prefix+"."+k, m[k], ref.Shape.MemberRefs[member])...)
+		}
+	case "list":
+		l, ok := v.([]interface{})
+		if !ok {
+			return nil
+		}
+		seen := map[string]bool{}
+		for _, e := range l {
+			for _, p := range missingMembers(prefix, e, &ref.Shape.MemberRef) {
+				if !seen[p] {
+					seen[p] = true
+					out = append(out, p)
+				}
+			}
+		}
+	}
+	return out
+}
+
 func memberName(shape *awssdkmodel.Shape, jsonKey string) string {
 	for _, m := range shape.MemberNames() {
 		if names.New(m).CamelLower == jsonKey {
