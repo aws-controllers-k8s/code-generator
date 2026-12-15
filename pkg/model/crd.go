@@ -748,7 +748,7 @@ func (r *CRD) IsAdoptable() bool {
 
 // GetResourcePrintOrderByName returns the Printer Column order-by field name
 func (r *CRD) GetResourcePrintOrderByName() string {
-	orderBy := r.cfg.GetResourcePrintOrderByName(r.Names.Camel)
+	orderBy := r.cfg.GetResourcePrintOrderByName(r.Names.Original)
 	if orderBy == "" {
 		return "name"
 	}
@@ -758,13 +758,13 @@ func (r *CRD) GetResourcePrintOrderByName() string {
 // PrintAgeColumn returns whether the code generator should append 'Age'
 // kubebuilder:printcolumn comment marker
 func (r *CRD) PrintAgeColumn() bool {
-	return r.cfg.ResourceDisplaysAgeColumn(r.Names.Camel)
+	return r.cfg.ResourceDisplaysAgeColumn(r.Names.Original)
 }
 
 // PrintSyncedColumn returns whether the code generator should append 'Sync'
 // kubebuilder:printcolumn comment marker
 func (r *CRD) PrintSyncedColumn() bool {
-	return r.cfg.ResourceDisplaysSyncedColumn(r.Names.Camel)
+	return r.cfg.ResourceDisplaysSyncedColumn(r.Names.Original)
 }
 
 func (r *CRD) addAdditionalPrinterColumns(additionalColumns []*ackgenconfig.AdditionalColumnConfig) {

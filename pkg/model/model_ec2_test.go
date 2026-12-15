@@ -254,6 +254,38 @@ func TestEC2_VPCEndpoint_WrapperOutput(t *testing.T) {
 	assert.Equal(expStatusFieldCamel, attrCamelNames(statusFields))
 }
 
+func TestEC2_VPCEndpoint_ResourcePrintConfig(t *testing.T) {
+	// The resource is configured as "VpcEndpoint" but its camel-cased name
+	// is "VPCEndpoint". Resource-level print options must still apply.
+	assert := assert.New(t)
+	require := require.New(t)
+
+	g := testutil.NewModelForServiceWithOptions(t, "ec2", &testutil.TestingModelOptions{
+		GeneratorConfigFile: "generator-with-print-config.yaml",
+	})
+
+	crds, err := g.GetCRDs()
+	require.Nil(err)
+
+	crd := getCRDByName("VpcEndpoint", crds)
+	require.NotNil(crd)
+
+	assert.Equal("VpcEndpoint", crd.Names.Original)
+	assert.Equal("VPCEndpoint", crd.Names.Camel)
+
+	assert.True(crd.PrintAgeColumn())
+	assert.True(crd.PrintSyncedColumn())
+	assert.Equal("index", crd.GetResourcePrintOrderByName())
+
+	gotPrinterCols, err := crd.AdditionalPrinterColumns()
+	require.NoError(err)
+	gotPrinterColNames := []string{}
+	for _, pc := range gotPrinterCols {
+		gotPrinterColNames = append(gotPrinterColNames, pc.Name)
+	}
+	assert.Equal([]string{"STATE", "ID"}, gotPrinterColNames)
+}
+
 func TestEC2_Instance_WrapperOutput(t *testing.T) {
 	// Reservation (RunInstances output shape) has a list
 	// of Instances. This list needs to be "unwrapped" to
