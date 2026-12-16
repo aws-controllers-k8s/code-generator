@@ -35,6 +35,7 @@ func TestSuiteFiles(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{
 		"_templates/apply-and-wait-reconciled.yaml",
+		"_templates/assert-stable.yaml",
 		"_templates/assert-synced.yaml",
 		"_templates/delete.yaml",
 	}, names)
