@@ -89,6 +89,9 @@ Environment variables:
   ACK_GENERATE_SERVICE_ACCOUNT_NAME:    Name of the Kubernetes Service Account and
                                         Cluster Role to use in Helm chart.
                                         Default: ack-{SERVICE}-controller
+  ACK_GENERATE_API_GROUP_SUFFIX:        Suffix of the Kubernetes API group of the
+                                        generated kinds, after the service name.
+                                        Default: services.k8s.aws
   AWS_SDK_GO_VERSION:                   Overrides the version of github.com/aws/aws-sdk-go used
                                         by 'ack-generate' to fetch the service API Specifications.
                                         Default: Version of aws/aws-sdk-go in service go.mod
@@ -130,6 +133,7 @@ SERVICE_CONTROLLER_SOURCE_PATH=${SERVICE_CONTROLLER_SOURCE_PATH:-$DEFAULT_SERVIC
 
 K8S_RBAC_ROLE_NAME=${K8S_RBAC_ROLE_NAME:-"ack-$SERVICE-controller"}
 ACK_GENERATE_SERVICE_ACCOUNT_NAME=${ACK_GENERATE_SERVICE_ACCOUNT_NAME:-"ack-$SERVICE-controller"}
+ACK_GENERATE_API_GROUP_SUFFIX=${ACK_GENERATE_API_GROUP_SUFFIX:-""}
 
 DEFAULT_IMAGE_REPOSITORY="public.ecr.aws/aws-controllers-k8s/$SERVICE-controller"
 ACK_GENERATE_IMAGE_REPOSITORY=${ACK_GENERATE_IMAGE_REPOSITORY:-"$DEFAULT_IMAGE_REPOSITORY"}
@@ -233,6 +237,9 @@ fi
 if [ -n "$ACK_GENERATE_SERVICE_ACCOUNT_NAME" ]; then
     ag_args=("${ag_args[@]}" --service-account-name "$ACK_GENERATE_SERVICE_ACCOUNT_NAME")
 fi
+if [ -n "$ACK_GENERATE_API_GROUP_SUFFIX" ]; then
+    ag_args=("${ag_args[@]}" --api-group-suffix "$ACK_GENERATE_API_GROUP_SUFFIX")
+fi
 
 echo "Building release artifacts for $SERVICE-$RELEASE_VERSION"
 $ACK_GENERATE_BIN_PATH release "${ag_args[@]}"
@@ -311,6 +318,9 @@ if [[ $ACK_GENERATE_OLM == "true" ]]; then
     fi
     if [ -n "$ACK_GENERATE_CACHE_DIR" ]; then
         ag_olm_args=("${ag_olm_args[@]}" --cache-dir "$ACK_GENERATE_CACHE_DIR")
+    fi
+    if [ -n "$ACK_GENERATE_API_GROUP_SUFFIX" ]; then
+        ag_olm_args=("${ag_olm_args[@]}" --api-group-suffix "$ACK_GENERATE_API_GROUP_SUFFIX")
     fi
 
     $ACK_GENERATE_BIN_PATH olm "${ag_olm_args[@]}"
