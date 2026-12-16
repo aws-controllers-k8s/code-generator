@@ -160,7 +160,7 @@ values:
 	assert.Equal(t, "ack-renamed-$SUFFIX", in.Updates[0]["name"])
 	assert.Nil(t, in.Updates[1]["name"])
 	assert.Equal(t, "ack-minimal-$SUFFIX", in.Variants[0].Create["name"])
-	assert.Equal(t, "ack-invalid-$SUFFIX", in.Invalid.Spec["name"])
+	assert.Equal(t, "ack-invalid-$SUFFIX", in.Invalid[0].Spec["name"])
 	assert.Equal(t, "dep-sg-$SUFFIX", in.Dependencies[0]["spec"].(map[string]interface{})["name"])
 	// The CR name isn't an AWS name
 	assert.Equal(t, "dep-sg", in.Dependencies[0]["metadata"].(map[string]interface{})["name"])
