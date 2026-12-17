@@ -90,7 +90,8 @@ func (rm *resourceManager) ReadOne(
 		// Should never happen... if it does, it's buggy code.
 		panic("resource manager's ReadOne() method received resource with nil CR object")
 	}
-	observed, err := rm.sdkFind(ctx, r)
+	// sdkFind hooks may write to their input; only mirrorAWSTags may change r.
+	observed, err := rm.sdkFind(ctx, &resource{ko: r.ko.DeepCopy()})
 	mirrorAWSTags(r, observed)
 	if err != nil {
 		if observed != nil {
