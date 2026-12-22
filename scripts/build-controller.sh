@@ -27,6 +27,7 @@ ACK_GENERATE_CONFIG_PATH=${ACK_GENERATE_CONFIG_PATH:-""}
 ACK_METADATA_CONFIG_PATH=${ACK_METADATA_CONFIG_PATH:-""}
 ACK_DOCUMENTATION_CONFIG_PATH=${ACK_DOCUMENTATION_CONFIG_PATH:-""}
 ACK_GENERATE_SERVICE_ACCOUNT_NAME=${ACK_GENERATE_SERVICE_ACCOUNT_NAME:-"ack-$SERVICE-controller"}
+ACK_GENERATE_API_GROUP_SUFFIX=${ACK_GENERATE_API_GROUP_SUFFIX:-""}
 AWS_SDK_GO_VERSION=${AWS_SDK_GO_VERSION:-""}
 DEFAULT_RUNTIME_CRD_DIR="$ROOT_DIR/../../aws-controllers-k8s/runtime/config"
 RUNTIME_CRD_DIR=${RUNTIME_CRD_DIR:-$DEFAULT_RUNTIME_CRD_DIR}
@@ -63,6 +64,9 @@ Environment variables:
   ACK_GENERATE_SERVICE_ACCOUNT_NAME:    Name of the Kubernetes Service Account and
                                         Cluster Role to use in Helm chart.
                                         Default: $ACK_GENERATE_SERVICE_ACCOUNT_NAME
+  ACK_GENERATE_API_GROUP_SUFFIX:        Suffix of the Kubernetes API group of the generated
+                                        kinds, after the service name.
+                                        Default: services.k8s.aws
   AWS_SDK_GO_VERSION:                   Overrides the version of github.com/aws/aws-sdk-go used
                                         by 'ack-generate' to fetch the service API Specifications.
                                         Default: Version of aws/aws-sdk-go in service go.mod
@@ -178,6 +182,9 @@ fi
 ag_args=("$SERVICE" -o "$SERVICE_CONTROLLER_SOURCE_PATH" --template-dirs "$TEMPLATE_DIRS")
 if [ -n "$ACK_GENERATE_CACHE_DIR" ]; then
     ag_args=("${ag_args[@]}" --cache-dir "$ACK_GENERATE_CACHE_DIR")
+fi
+if [ -n "$ACK_GENERATE_API_GROUP_SUFFIX" ]; then
+    ag_args=("${ag_args[@]}" --api-group-suffix "$ACK_GENERATE_API_GROUP_SUFFIX")
 fi
 
 apis_args=(apis "${ag_args[@]}")
