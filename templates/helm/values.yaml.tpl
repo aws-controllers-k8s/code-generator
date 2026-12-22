@@ -41,8 +41,13 @@ deployment:
   # To have DNS options set along with hostNetwork, you have to specify DNS policy
   # explicitly to 'ClusterFirstWithHostNet'.
   dnsPolicy: ClusterFirst
-  # Set rollout strategy for deployment.
-  # See: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy
+  # Defaults to Recreate with at most one replica and leader election off, otherwise RollingUpdate.
+  # Recreate stops the old pod before starting its replacement to avoid overlapping workers.
+  # Reconciliation pauses until the new workers start. Set type: RollingUpdate to opt out.
+  #
+  # Kubernetes rejects Recreate if server-side apply retains the old rollingUpdate field.
+  # If a Helm 4 server-side upgrade fails this way, retry with --server-side=false.
+  # Pass --server-side=true on the next upgrade to resume server-side apply.
   strategy: {}
   extraVolumes: []
   extraVolumeMounts: []

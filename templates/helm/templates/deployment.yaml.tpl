@@ -232,6 +232,15 @@ spec:
         {{ "{{- toYaml .Values.deployment.extraVolumes | nindent 8 }}" }}
       {{ "{{- end }}" }}
       {{ "{{- end }}" }}
-{{ "  {{- with .Values.deployment.strategy }}" }}
-  strategy: {{ "{{- toYaml . | nindent 4 }}" }}
+{{ "  {{- if .Values.deployment.strategy }}" }}
+  strategy: {{ "{{- toYaml .Values.deployment.strategy | nindent 4 }}" }}
+{{ "  {{- else if and (le (int .Values.deployment.replicas) 1) (not .Values.leaderElection.enabled) }}" }}
+  strategy:
+    type: Recreate
+{{ "  {{- else }}" }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
 {{ "  {{- end }}" }}
