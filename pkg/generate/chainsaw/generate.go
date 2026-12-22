@@ -17,8 +17,9 @@
 //
 // A generated test runs a resource through its lifecycle: create, check it in
 // AWS, try to change each immutable field, apply each update and check it in
-// AWS, check it has stopped changing, delete and check it's gone. If the
-// inputs give an invalid spec, the test also checks it goes ACK.Terminal.
+// AWS, check it has stopped changing, delete and check it's gone. For each
+// invalid spec in the inputs, the test also creates a CR and checks it goes
+// ACK.Terminal, or ACK.Recoverable where the inputs say so.
 // Each create variant in the inputs gets a lifecycle test of its own. If the
 // resource is adoptable, another test adopts one created through a retained
 // CR.
@@ -175,7 +176,7 @@ func Generate(
 	tests := []test{g.lifecycleTest(lifecycle{
 		name: g.name, create: in.Create, updates: in.Updates, invalid: in.Invalid,
 	})}
-	if in.Invalid == nil {
+	if len(in.Invalid) == 0 {
 		g.note("inputs give no invalid spec, so there's no ACK.Terminal check")
 	}
 	for _, v := range in.Variants {
@@ -254,7 +255,46 @@ type lifecycle struct {
 	name    string
 	create  map[string]interface{}
 	updates []map[string]interface{}
-	invalid *InvalidInput
+	invalid []InvalidInput
+}
+
+// invalidMessageBinding names the binding holding invalid[i]'s message. One
+// Terminal spec on its own keeps the name it's always had.
+func invalidMessageBinding(invalid []InvalidInput, i int) string {
+	if len(invalid) == 1 && invalid[0].conditionType() == invalidConditions["Terminal"] {
+		return "terminalMessage"
+	}
+	return fmt.Sprintf("invalidMessage%d", i+1)
+}
+
+// invalidOperations create invalid[i]'s CR and check it gets its condition.
+func (g *generator) invalidOperations(invalid []InvalidInput, i int) []operation {
+	inv := invalid[i]
+	crName := inv.crName(g.name)
+	condition := inv.conditionType()
+	what := "an invalid spec"
+	which := "the invalid " + g.crd.Kind
+	if inv.Name != "" {
+		what = "invalid spec " + inv.Name
+		which = "invalid spec " + inv.Name + "'s " + g.crd.Kind
+	}
+	return []operation{{
+		Description: "Create a " + g.crd.Kind + " with " + what,
+		Apply:       &fileRef{File: g.manifest(crName+".yaml", crName, inv.Spec, nil)},
+	}, {
+		Description: "Check " + which + " is " + strings.TrimPrefix(condition, "ACK."),
+		Assert: &resourceRef{Resource: map[string]interface{}{
+			"apiVersion": g.apiVersion,
+			"kind":       g.crd.Kind,
+			"metadata":   map[string]interface{}{"name": crName},
+			"status": map[string]interface{}{
+				"(conditions[?type == '" + condition + "'])": []interface{}{map[string]interface{}{
+					"status": "True",
+					"(contains(message, $" + invalidMessageBinding(invalid, i) + "))": true,
+				}},
+			},
+		}},
+	}}
 }
 
 func (g *generator) lifecycleTest(lc lifecycle) test {
@@ -267,26 +307,9 @@ func (g *generator) lifecycleTest(lc lifecycle) test {
 		Description: "Create the " + g.crd.Kind,
 		Apply:       &fileRef{File: g.manifest(lc.name+".yaml", lc.name, lc.create, nil)},
 	})
-	if inv := lc.invalid; inv != nil {
-		invalidName := g.name + "-invalid"
-		create.Bindings = append(create.Bindings, binding{Name: "terminalMessage", Value: g.templated(inv.Message)})
-		create.Try = append(create.Try, operation{
-			Description: "Create a " + g.crd.Kind + " with an invalid spec",
-			Apply:       &fileRef{File: g.manifest(invalidName+".yaml", invalidName, inv.Spec, nil)},
-		}, operation{
-			Description: "Check the invalid " + g.crd.Kind + " is Terminal",
-			Assert: &resourceRef{Resource: map[string]interface{}{
-				"apiVersion": g.apiVersion,
-				"kind":       g.crd.Kind,
-				"metadata":   map[string]interface{}{"name": invalidName},
-				"status": map[string]interface{}{
-					"(conditions[?type == 'ACK.Terminal'])": []interface{}{map[string]interface{}{
-						"status":                                "True",
-						"(contains(message, $terminalMessage))": true,
-					}},
-				},
-			}},
-		})
+	for i, inv := range lc.invalid {
+		create.Bindings = append(create.Bindings, binding{Name: invalidMessageBinding(lc.invalid, i), Value: g.templated(inv.Message)})
+		create.Try = append(create.Try, g.invalidOperations(lc.invalid, i)...)
 	}
 
 	steps := append(setup, create, g.useStep("wait-synced", "", "assert-synced.yaml"))
