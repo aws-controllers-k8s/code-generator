@@ -82,6 +82,11 @@ type Report struct {
 	// SkippedStability are the lifecycle tests the inputs leave the stability
 	// check out of, each with why.
 	SkippedStability []string
+	// CustomCode is the resource's hand-written code: the hooks, custom
+	// methods and field configs whose behaviour the model doesn't describe,
+	// each with whether the inputs exercise it. It's where generic tests are
+	// thinnest, and where variants are most worth adding.
+	CustomCode []string
 	// Notes are other gaps, e.g. no adoption test.
 	Notes []string
 }
@@ -107,6 +112,7 @@ func (r *Report) String() string {
 	line("Skipped, so they don't run (drop them from inputs.yaml's skip.tests to run them again)", r.SkippedTests)
 	line("Skipped from updates, so they're never changed (drop them from inputs.yaml's skip.updates to change them again)", r.SkippedUpdates)
 	line("No stability check (drop them from inputs.yaml's skip.stability to check them again)", r.SkippedStability)
+	line("Hand-written code the model doesn't describe (add variants that exercise it)", r.CustomCode)
 	line("Notes", r.Notes)
 	return b.String()
 }
@@ -965,6 +971,8 @@ func (g *generator) finishReport() {
 		g.report.NotUpdated = append(g.report.NotUpdated, k)
 	}
 	sort.Strings(g.report.NotUpdated)
+
+	g.report.CustomCode = g.customCode()
 }
 
 // changedValue returns a different value of the same type, for checking an
