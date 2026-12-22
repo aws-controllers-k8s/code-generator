@@ -1,0 +1,110 @@
+# Checks a Synced CR has stopped changing: a reconcile that no spec change
+# triggered must find nothing to update. A difference found on every reconcile
+# is a perpetual diff: the controller keeps calling update, even while the CR
+# reports Synced, and the AWS checks can't see it when AWS ends up right.
+#
+# It reads the controller's logs for the next reconcile, the one the resync
+# period brings. If that reconcile logged "desired resource state has
+# changed", it waits for the one after, and fails on the fields that one still
+# finds different; a field that differs only once, say while AWS finishes a
+# change, passes. So the controller's resync period for the kind
+# (--reconcile-default-resync-seconds, or --reconcile-resource-resync-seconds
+# for a kind with a period of its own) has to be shorter than
+# ACK_TEST_RECONCILE_WAIT. The controller must log at debug level, in
+# development format (tab-separated, fields as JSON), as test-infra's runner
+# sets it up, on the same clock as the test. With no reconcile seen in time,
+# it fails rather than passing.
+#
+# Failures go to stdout, which the check requires to be empty, so the fields
+# end up in the report.
+#
+# Bindings: kind, name, controller (the controller's Deployment,
+# e.g. ack-ec2-controller). Environment, optional: ACK_SYSTEM_NAMESPACE (the
+# controller's namespace, default ack-system), ACK_TEST_RECONCILE_WAIT (seconds
+# to wait for each reconcile, default 90).
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: assert-stable
+spec:
+  try:
+  - description: Wait for reconciles no spec change started, and check they find nothing to update
+    script:
+      env:
+      - name: KIND
+        value: ($kind)
+      - name: NAME
+        value: ($name)
+      - name: CONTROLLER
+        value: ($controller)
+      content: |
+        set -eu
+        controller_ns="${ACK_SYSTEM_NAMESPACE:-ack-system}"
+        wait="${ACK_TEST_RECONCILE_WAIT:-90}"
+
+        # Prints the differences the next reconcile to start from now found,
+        # one JSON object per line, or "none". A reconcile already running
+        # doesn't count: its lines are logged before now, to the millisecond
+        # (BusyBox date has no %N, so jq gives the time).
+        reconcile() {
+          at="$(jq -nr 'now | (floor | strftime("%Y-%m-%dT%H:%M:%S")) + "." + ((. * 1000 | floor) % 1000 | tostring | ("00" + .)[-3:]) + "Z"')"
+          waited=0
+          while :; do
+            # The logs are read once per poll, so a reconcile that logs a
+            # difference and then ends between two reads can't be missed
+            result="$(kubectl logs -n "$controller_ns" "deployment/$CONTROLLER" --since-time="${at%.*}Z" |
+              grep -F "\"kind\": \"$KIND\", \"namespace\": \"$NAMESPACE\", \"name\": \"$NAME\"," |
+              awk -F '\t' -v at="$at" '
+                NF < 5 || $1 < at { next }
+                $4 == ">> rm.ReadOne" { started = 1; found = ""; next }
+                !started { next }
+                $4 == "desired resource state has changed" { found = found $5 "\n"; next }
+                # A reconcile that ends Synced logs "requeuing"
+                $4 == "requeuing" { printf "%s", (found == "" ? "none\n" : found); exit }
+              ' || true)"
+            if [ -n "$result" ]; then
+              printf '%s\n' "$result"
+              return
+            fi
+            if [ "$waited" -ge "$wait" ]; then
+              echo "No reconcile of $KIND $NAME ended Synced in ${wait}s, so its stability can't be checked."
+              echo "The controller needs a resync period under ${wait}s (--reconcile-default-resync-seconds), and debug logging."
+              exit 0
+            fi
+            sleep 5
+            waited=$((waited + 5))
+          done
+        }
+        fields() {
+          jq -r '.diff[] | .Path.Parts[1:] | join(".")' | sort -u
+        }
+
+        first="$(reconcile)"
+        case "$first" in none) exit 0 ;; No\ reconcile*) echo "$first"; exit 0 ;; esac
+        second="$(reconcile)"
+        case "$second" in
+          none)
+            echo "Only the first reconcile found differences, so they're taken as AWS finishing a change:" >&2
+            printf '%s\n' "$first" | fields | sed 's/^/  /' >&2
+            exit 0 ;;
+          No\ reconcile*) echo "$second"; exit 0 ;;
+        esac
+
+        # Only the fields both reconciles found different
+        repeated="|$(printf '%s\n' "$first" | fields | tr '\n' '|')"
+        lines="$(printf '%s\n' "$second" |
+          jq -r '.diff[] | "\(.Path.Parts[1:] | join("."))\t  \(.Path.Parts[1:] | join(".")): spec \(.A | tojson), AWS \(.B | tojson)"' |
+          sort -u |
+          awk -F '\t' -v repeated="$repeated" 'index(repeated, "|" $1 "|") { print $2 }')"
+        if [ -n "$lines" ]; then
+          echo "$KIND $NAME is Synced, but two reconciles with no spec change both found these fields different from AWS, so the controller updates it on every reconcile:"
+          printf '%s\n' "$lines"
+        fi
+      check:
+        ($error): ~
+        ($stdout): ''
+  catch:
+  - describe:
+      apiVersion: ($apiVersion)
+      kind: ($kind)
+      name: ($name)
