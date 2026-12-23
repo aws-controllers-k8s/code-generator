@@ -3,8 +3,9 @@
 package main
 
 import (
-	"os"
 	"context"
+	"fmt"
+	"os"
 	goruntime "runtime"
 	"runtime/debug"
 
@@ -17,6 +18,7 @@ import (
 	flag "github.com/spf13/pflag"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrlrt "sigs.k8s.io/controller-runtime"
 	ctrlrtcache "sigs.k8s.io/controller-runtime/pkg/cache"
@@ -83,7 +85,12 @@ func init() {
 func main() {
 	var ackCfg ackcfg.Config
 	ackCfg.BindFlags()
+	leaderElectionID := flag.String("leader-election-id", "{{ .LegacyLeaderElectionID }}", "Name of the Lease used for leader election")
 	flag.Parse()
+	if problems := validation.IsDNS1123Subdomain(*leaderElectionID); len(problems) > 0 {
+		fmt.Fprintf(os.Stderr, "invalid --leader-election-id %q: %s\n", *leaderElectionID, problems[0])
+		os.Exit(2)
+	}
 	ackCfg.SetupLogger()
 
 	managerFactories := svcresource.GetManagerFactories()
@@ -147,7 +154,7 @@ func main() {
 		},
 		Metrics:                 metricsserver.Options{BindAddress: ackCfg.MetricsAddr},
 		LeaderElection:          ackCfg.EnableLeaderElection,
-		LeaderElectionID:        "ack-" + awsServiceAPIGroup,
+		LeaderElectionID:        *leaderElectionID,
 		LeaderElectionNamespace: ackCfg.LeaderElectionNamespace,
 		HealthProbeBindAddress:  ackCfg.HealthzAddr,
 		LivenessEndpointName:    "/healthz",
