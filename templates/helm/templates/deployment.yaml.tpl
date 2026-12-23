@@ -1,3 +1,5 @@
+{{ "{{- $leaderElection := .Values.leaderElection | default dict }}" }}
+{{ "{{- $useDeploymentLease := kindIs \"invalid\" $leaderElection.enabled }}" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -78,8 +80,11 @@ spec:
         - "$(RECONCILE_RESOURCES)"
         - --deletion-policy
         - "$(DELETION_POLICY)"
-{{ "{{- if .Values.leaderElection.enabled }}" }}
+{{ "{{- if or $useDeploymentLease $leaderElection.enabled }}" }}
         - --enable-leader-election
+{{ "{{- if $useDeploymentLease }}" }}
+        - "--leader-election-id={{ IncludeTemplate "leader-election-id" }}"
+{{ "{{- end }}" }}
         - --leader-election-namespace
         - "$(LEADER_ELECTION_NAMESPACE)"
 {{ "{{- end }}" }}
@@ -138,7 +143,7 @@ spec:
         - name: DELETION_POLICY
           value: {{ "{{ .Values.deletionPolicy }}" }}
         - name: LEADER_ELECTION_NAMESPACE
-          value: {{ "{{ .Values.leaderElection.namespace | quote }}" }}
+          value: {{ "{{ $leaderElection.namespace | default \"\" | quote }}" }}
         - name: ACK_LOG_LEVEL
           value: {{ "{{ .Values.log.level | quote }}" }}
         - name: ACK_RESOURCE_TAGS

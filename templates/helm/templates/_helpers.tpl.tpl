@@ -31,6 +31,14 @@
     {{ "{{ default \"default\" .Values.serviceAccount.name }}" }}
 {{ "{{- end -}}" }}
 
+{{ DefineTemplate "leader-election-id" }}
+{{ "{{- if (.Values.leaderElection | default dict).enabled -}}" }}
+{{ .LegacyLeaderElectionID }}
+{{ "{{- else -}}" }}
+ack.{{ .ControllerName }}.{{ "{{ .Release.Namespace }}" }}.{{ IncludeTemplate "app.fullname" }}
+{{ "{{- end -}}" }}
+{{ "{{- end -}}" }}
+
 {{ DefineTemplate "watch-namespace" }}
 {{ "{{- if eq .Values.installScope \"namespace\" -}}" }}
 {{ "{{ .Values.watchNamespace | default .Release.Namespace }}" }}
