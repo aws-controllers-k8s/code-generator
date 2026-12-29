@@ -145,7 +145,7 @@ func ReferenceFieldsValidation(
 //			return hasReferences, err
 //		}
 //		obj := &svcapitypes.API{}
-//		if err := getReferencedResourceState_API(ctx, apiReader, obj, *arr.Name, namespace); err != nil {
+//		if err := getReferencedResourceState_API(ctx, apiReader, obj, *arr.Name, namespace, ko.GetDeletionTimestamp() != nil); err != nil {
 //			return hasReferences, err
 //		}
 //		ko.Spec.APIID = (*string)(obj.Status.APIID)
@@ -165,7 +165,7 @@ func ReferenceFieldsValidation(
 //				return hasReferences, err
 //			}
 //			obj := &ec2apitypes.SecurityGroup{}
-//			if err := getReferencedResourceState_SecurityGroup(ctx, apiReader, obj, *arr.Name, namespace); err != nil {
+//			if err := getReferencedResourceState_SecurityGroup(ctx, apiReader, obj, *arr.Name, namespace, ko.GetDeletionTimestamp() != nil); err != nil {
 //				return hasReferences, err
 //			}
 //			if ko.Spec.SecurityGroupIDs == nil {
@@ -193,7 +193,7 @@ func ReferenceFieldsValidation(
 //								return hasReferences, err
 //							}
 //							obj := &svcapitypes.Bucket{}
-//							if err := getReferencedResourceState_Bucket(ctx, apiReader, obj, *arr.Name, namespace); err != nil {
+//							if err := getReferencedResourceState_Bucket(ctx, apiReader, obj, *arr.Name, namespace, ko.GetDeletionTimestamp() != nil); err != nil {
 //								return hasReferences, err
 //							}
 //							ko.Spec.Notification.LambdaFunctionConfigurations[f0idx].Filter.Key.FilterRules[f1idx].Value = (*string)(obj.Spec.Name)
@@ -260,7 +260,7 @@ func ResolveReferencesForField(field *model.Field, sourceVarName string, indentL
 			outPrefix += fmt.Sprintf("%s\treturn hasReferences, err\n", innerIndent)
 			outPrefix += fmt.Sprintf("%s}\n", innerIndent)
 
-			outPrefix += getReferencedStateForField(field, innerIndentLevel)
+			outPrefix += getReferencedStateForField(field, sourceVarName, innerIndentLevel)
 
 			concreteValueAccessor, err := buildIndexBasedFieldAccessor(field, sourceVarName, indexVarFmt)
 			if err != nil {
@@ -481,7 +481,7 @@ func buildIndexBasedFieldAccessor(field *model.Field, sourceVarName, indexVarFmt
 // getReferencedStateForField returns Go code that makes a call to
 // `getReferencedResourceState_*` (using the referenced field resource) and sets
 // the response into an object (of the referenced type) called `obj`
-func getReferencedStateForField(field *model.Field, indentLevel int) string {
+func getReferencedStateForField(field *model.Field, sourceVarName string, indentLevel int) string {
 	out := ""
 	indent := strings.Repeat("\t", indentLevel)
 
@@ -490,7 +490,7 @@ func getReferencedStateForField(field *model.Field, indentLevel int) string {
 	} else {
 		out += fmt.Sprintf("%sobj := &%sapitypes.%s{}\n", indent, field.ReferencedServiceName(), field.FieldConfig.References.Resource)
 	}
-	out += fmt.Sprintf("%sif err := getReferencedResourceState_%s(ctx, apiReader, obj, *arr.Name, namespace); err != nil {\n", indent, field.FieldConfig.References.Resource)
+	out += fmt.Sprintf("%sif err := getReferencedResourceState_%s(ctx, apiReader, obj, *arr.Name, namespace, %s.GetDeletionTimestamp() != nil); err != nil {\n", indent, field.FieldConfig.References.Resource, sourceVarName)
 	out += fmt.Sprintf("%s\treturn hasReferences, err\n", indent)
 	out += fmt.Sprintf("%s}\n", indent)
 
