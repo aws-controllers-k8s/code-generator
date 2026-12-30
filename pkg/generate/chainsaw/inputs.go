@@ -86,6 +86,11 @@ type Skip struct {
 	// field stays in create, so it's still checked after create, and it's
 	// never changed. An update left with no fields is dropped with its step.
 	Updates map[string]string `yaml:"updates,omitempty"`
+	// Stability are lifecycle tests, by name as in Tests, that leave out their
+	// check that the resource stops changing once Synced, each with why, e.g.
+	// a perpetual diff the test found and the issue tracking it. The rest of
+	// the test still runs.
+	Stability map[string]string `yaml:"stability,omitempty"`
 }
 
 // Check reads a spec field back from AWS.
@@ -256,7 +261,7 @@ func LoadInputs(path string) (*Inputs, error) {
 	}
 	// Test names are validated against the generated tests, which only Generate
 	// knows. Every reason has to say something.
-	for _, group := range []map[string]string{in.Skip.Tests, in.Skip.Updates} {
+	for _, group := range []map[string]string{in.Skip.Tests, in.Skip.Updates, in.Skip.Stability} {
 		for _, key := range sortedStringKeys(group) {
 			if strings.TrimSpace(group[key]) == "" {
 				return nil, fmt.Errorf("%s: skip entry %s needs a reason, e.g. the bug it works around", path, key)

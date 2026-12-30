@@ -125,10 +125,11 @@ func TestWithoutSkippedUpdatesNoSkips(t *testing.T) {
 
 func TestLifecycleDescription(t *testing.T) {
 	assert.Equal(t,
-		"VPC lifecycle: create, try to change each immutable field, apply each update, delete.",
-		lifecycleDescription("VPC", true))
-	// No immutable steps, so no claim the test tries them
+		"VPC lifecycle: create, try to change each immutable field, apply each update, check it has stopped changing, delete.",
+		lifecycleDescription("VPC", true, true))
+	// No immutable steps, and the stability check skipped, so no claim the
+	// test does either
 	assert.Equal(t,
 		"InternetGateway lifecycle: create, apply each update, delete.",
-		lifecycleDescription("InternetGateway", false))
+		lifecycleDescription("InternetGateway", false, false))
 }

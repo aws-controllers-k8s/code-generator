@@ -17,10 +17,11 @@
 //
 // A generated test runs a resource through its lifecycle: create, check it in
 // AWS, try to change each immutable field, apply each update and check it in
-// AWS, delete and check it's gone. If the inputs give an invalid spec, the
-// test also checks it goes ACK.Terminal. Each create variant in the inputs
-// gets a lifecycle test of its own. If the resource is adoptable, another
-// test adopts one created through a retained CR.
+// AWS, check it has stopped changing, delete and check it's gone. If the
+// inputs give an invalid spec, the test also checks it goes ACK.Terminal.
+// Each create variant in the inputs gets a lifecycle test of its own. If the
+// resource is adoptable, another test adopts one created through a retained
+// CR.
 //
 // The AWS-side checks read each field back the way the model allows: through
 // the read operation if it returns the field, through the operation matching
@@ -78,6 +79,9 @@ type Report struct {
 	SkippedTests []string
 	// SkippedUpdates are the update fields the inputs skip, each with why.
 	SkippedUpdates []string
+	// SkippedStability are the lifecycle tests the inputs leave the stability
+	// check out of, each with why.
+	SkippedStability []string
 	// Notes are other gaps, e.g. no adoption test.
 	Notes []string
 }
@@ -102,6 +106,7 @@ func (r *Report) String() string {
 	line("Immutable, not tried (no automatic changed value)", r.ImmutableSkipped)
 	line("Skipped, so they don't run (drop them from inputs.yaml's skip.tests to run them again)", r.SkippedTests)
 	line("Skipped from updates, so they're never changed (drop them from inputs.yaml's skip.updates to change them again)", r.SkippedUpdates)
+	line("No stability check (drop them from inputs.yaml's skip.stability to check them again)", r.SkippedStability)
 	line("Notes", r.Notes)
 	return b.String()
 }
@@ -155,6 +160,7 @@ func Generate(
 		immutable:  map[string]bool{},
 		skipped:    map[string]bool{},
 	}
+	g.requeueOnSuccess = crd.ReconcileRequeuOnSuccessSeconds()
 	// Skipped update fields come out before anything is generated, so the
 	// steps, the checks and the report all see the same updates
 	in.Updates = g.withoutSkippedUpdates(in.Updates)
@@ -191,6 +197,9 @@ func Generate(
 	if err := g.applySkips(tests); err != nil {
 		return nil, nil, err
 	}
+	if err := g.checkStabilitySkips(tests); err != nil {
+		return nil, nil, err
+	}
 	g.finishReport()
 
 	var buf bytes.Buffer
@@ -217,6 +226,9 @@ type generator struct {
 	opts       Options
 	aws        *awsAPI
 	apiVersion string
+	// requeueOnSuccess is the kind's requeue_on_success_seconds in
+	// generator.yaml, or 0
+	requeueOnSuccess int
 	// name is the CR's name, and the base name of its manifests
 	name      string
 	files     map[string][]byte
@@ -305,9 +317,13 @@ func (g *generator) lifecycleTest(lc lifecycle) test {
 			))
 		}
 	}
+	stable, checksStable := g.stabilityStep(lc.name)
+	if checksStable {
+		steps = append(steps, stable)
+	}
 	steps = append(steps, g.deleteStep())
 
-	description := lifecycleDescription(g.crd.Kind, len(immutableSteps) > 0)
+	description := lifecycleDescription(g.crd.Kind, len(immutableSteps) > 0, checksStable)
 	if lc.variant != "" {
 		description = fmt.Sprintf("%s lifecycle, variant %s", g.crd.Kind, lc.variant)
 		if lc.description != "" {
@@ -328,13 +344,18 @@ func (g *generator) lifecycleTest(lc lifecycle) test {
 }
 
 // lifecycleDescription describes a resource's lifecycle test. It mentions the
-// immutable fields only if the test tries to change some.
-func lifecycleDescription(kind string, triesImmutable bool) string {
+// immutable fields only if the test tries to change some, and stability only
+// if the test checks it.
+func lifecycleDescription(kind string, triesImmutable, checksStable bool) string {
 	d := kind + " lifecycle: create"
 	if triesImmutable {
 		d += ", try to change each immutable field"
 	}
-	return d + ", apply each update, delete."
+	d += ", apply each update"
+	if checksStable {
+		d += ", check it has stopped changing"
+	}
+	return d + ", delete."
 }
 
 // adoptionTest creates a resource through a CR with deletion-policy retain,
