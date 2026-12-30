@@ -19,6 +19,28 @@ import (
 	"strings"
 )
 
+// defaultReconcileWait is how long, in seconds, the stability check waits for
+// each reconcile of a kind with no requeue period of its own. It covers the
+// resync period test-infra's Chainsaw job starts the controller with, 30
+// seconds. It's assert-stable.yaml's default for its wait binding.
+const defaultReconcileWait = 90
+
+// reconcileWaitMargin is how much longer than a kind's
+// requeue_on_success_seconds the stability check waits for each reconcile.
+const reconcileWaitMargin = 60
+
+// reconcileWait returns how long, in seconds, the stability check waits for
+// each reconcile of a kind whose requeue_on_success_seconds in generator.yaml
+// is requeueOnSuccess. That period takes precedence over the controller's
+// --reconcile-default-resync-seconds, so a kind with one longer than the
+// default wait would never reconcile in time.
+func reconcileWait(requeueOnSuccess int) int {
+	if wait := requeueOnSuccess + reconcileWaitMargin; requeueOnSuccess > 0 && wait > defaultReconcileWait {
+		return wait
+	}
+	return defaultReconcileWait
+}
+
 // stabilityStep returns the step checking a lifecycle test's resource has
 // stopped changing, after its last update, or false if the inputs skip it.
 // It catches a perpetual diff: a difference the controller finds on every
@@ -30,9 +52,13 @@ func (g *generator) stabilityStep(name string) (step, bool) {
 		sort.Strings(g.report.SkippedStability)
 		return step{}, false
 	}
-	return g.useStep("check-stable", "", "assert-stable.yaml",
-		binding{Name: "controller", Value: "ack-" + g.opts.Service + "-controller"},
-	), true
+	bindings := []binding{{Name: "controller", Value: "ack-" + g.opts.Service + "-controller"}}
+	// Only a kind with a requeue period of its own needs a longer wait than
+	// the template's default
+	if wait := reconcileWait(g.requeueOnSuccess); wait != defaultReconcileWait {
+		bindings = append(bindings, binding{Name: "wait", Value: wait})
+	}
+	return g.useStep("check-stable", "", "assert-stable.yaml", bindings...), true
 }
 
 // checkStabilitySkips fails on a skip.stability name that isn't a lifecycle

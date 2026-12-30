@@ -160,6 +160,7 @@ func Generate(
 		immutable:  map[string]bool{},
 		skipped:    map[string]bool{},
 	}
+	g.requeueOnSuccess = crd.ReconcileRequeuOnSuccessSeconds()
 	// Skipped update fields come out before anything is generated, so the
 	// steps, the checks and the report all see the same updates
 	in.Updates = g.withoutSkippedUpdates(in.Updates)
@@ -225,6 +226,9 @@ type generator struct {
 	opts       Options
 	aws        *awsAPI
 	apiVersion string
+	// requeueOnSuccess is the kind's requeue_on_success_seconds in
+	// generator.yaml, or 0
+	requeueOnSuccess int
 	// name is the CR's name, and the base name of its manifests
 	name      string
 	files     map[string][]byte

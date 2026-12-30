@@ -36,6 +36,38 @@ func TestStabilityStep(t *testing.T) {
 	assert.Empty(t, g.report.SkippedStability)
 }
 
+func TestStabilityStepRequeueOnSuccess(t *testing.T) {
+	// A kind's requeue_on_success_seconds beats the controller's default resync
+	// period, so the wait has to outlast it
+	g := &generator{
+		in:               &Inputs{},
+		opts:             Options{Service: "sagemaker", TemplatesDir: "../_templates"},
+		report:           &Report{},
+		requeueOnSuccess: 300,
+	}
+	s, ok := g.stabilityStep("training-job")
+	require.True(t, ok)
+	assert.Equal(t, []binding{
+		{Name: "controller", Value: "ack-sagemaker-controller"},
+		{Name: "wait", Value: 360},
+	}, s.Use.With.Bindings)
+}
+
+func TestReconcileWait(t *testing.T) {
+	for _, tc := range []struct {
+		requeueOnSuccess, want int
+	}{
+		{0, defaultReconcileWait},
+		// A period the default wait already covers
+		{10, defaultReconcileWait},
+		{30, defaultReconcileWait},
+		{31, 91},
+		{300, 360},
+	} {
+		assert.Equal(t, tc.want, reconcileWait(tc.requeueOnSuccess), "requeue_on_success_seconds %d", tc.requeueOnSuccess)
+	}
+}
+
 func TestStabilityStepSkipped(t *testing.T) {
 	g := &generator{
 		in: &Inputs{Skip: Skip{Stability: map[string]string{

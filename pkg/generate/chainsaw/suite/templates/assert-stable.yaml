@@ -7,10 +7,10 @@
 # period brings. If that reconcile logged "desired resource state has
 # changed", it waits for the one after, and fails on the fields that one still
 # finds different; a field that differs only once, say while AWS finishes a
-# change, passes. So the controller's resync period for the kind
-# (--reconcile-default-resync-seconds, or --reconcile-resource-resync-seconds
-# for a kind with a period of its own) has to be shorter than
-# ACK_TEST_RECONCILE_WAIT. The controller must log at debug level, in
+# change, passes. So the controller's resync period for the kind has to be
+# shorter than the wait: --reconcile-default-resync-seconds, or the kind's
+# requeue_on_success_seconds, which takes precedence and which the generator
+# sets the wait from. The controller must log at debug level, in
 # development format (tab-separated, fields as JSON), as test-infra's runner
 # sets it up, on the same clock as the test. With no reconcile seen in time,
 # it fails rather than passing.
@@ -19,14 +19,17 @@
 # end up in the report.
 #
 # Bindings: kind, name, controller (the controller's Deployment,
-# e.g. ack-ec2-controller). Environment, optional: ACK_SYSTEM_NAMESPACE (the
-# controller's namespace, default ack-system), ACK_TEST_RECONCILE_WAIT (seconds
-# to wait for each reconcile, default 90).
+# e.g. ack-ec2-controller), wait (seconds to wait for each reconcile, default
+# 90). Environment, optional: ACK_SYSTEM_NAMESPACE (the controller's
+# namespace, default ack-system).
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: StepTemplate
 metadata:
   name: assert-stable
 spec:
+  bindings:
+  - name: wait
+    value: 90
   try:
   - description: Wait for reconciles no spec change started, and check they find nothing to update
     script:
@@ -37,10 +40,12 @@ spec:
         value: ($name)
       - name: CONTROLLER
         value: ($controller)
+      - name: WAIT
+        value: (to_string($wait))
       content: |
         set -eu
         controller_ns="${ACK_SYSTEM_NAMESPACE:-ack-system}"
-        wait="${ACK_TEST_RECONCILE_WAIT:-90}"
+        wait="$WAIT"
 
         # Prints the differences the next reconcile to start from now found,
         # one JSON object per line, or "none". A reconcile already running
