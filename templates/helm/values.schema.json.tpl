@@ -268,7 +268,7 @@
       "description": "Parameter to configure the controller's leader election system.",
       "properties": {
         "enabled": {
-          "type": "boolean"
+          "type": ["boolean", "null"]
         },
         "namespace": {
           "type": "string"

@@ -38,6 +38,7 @@ License version 2.0, we include the full text of the package's License below.
 * `sigs.k8s.io/controller-runtime`
 * `github.com/kubernetes-sigs/kro`
 * `gopkg.in/yaml.v3`
+* `k8s.io/api`
 * `k8s.io/apiextensions-apiserver`
 * `sigs.k8s.io/yaml`
 
@@ -1960,7 +1961,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+#### k8s.io/api
 
+License Identifier: Apache-2.0
 
 #### k8s.io/apiextensions-apiserver
 
@@ -3892,6 +3895,8 @@ License Identifier: Apache-2.0
 #### k8s.io/component-base
 
 License Identifier: Apache-2.0
+
+
 
 
 

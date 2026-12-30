@@ -1,10 +1,11 @@
-{{- "{{ if .Values.leaderElection.enabled }}" }}
+{{ "{{- $leaderElection := .Values.leaderElection | default dict }}" }}
+{{ "{{- if or $leaderElection.enabled (kindIs \"invalid\" $leaderElection.enabled) }}" }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: {{ IncludeTemplate "app.fullname" }}-leaderelection
-{{ "{{ if .Values.leaderElection.namespace }}" }}
-  namespace: {{ "{{ .Values.leaderElection.namespace }}" }}
+{{ "{{ if $leaderElection.namespace }}" }}
+  namespace: {{ "{{ $leaderElection.namespace }}" }}
 {{ "{{ else }}" }}
   namespace: {{ "{{ .Release.Namespace }}" }}
 {{ "{{ end }}" }}

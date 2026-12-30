@@ -48,3 +48,9 @@ type MetaVars struct {
 	//CRDNames contains all crds names lowercased and in plural
 	CRDNames []string
 }
+
+// LegacyLeaderElectionID is the historical service-wide Lease used by the
+// controller's default flag value and the Helm Role for explicit election.
+func (v MetaVars) LegacyLeaderElectionID() string {
+	return "ack-" + v.APIGroup
+}

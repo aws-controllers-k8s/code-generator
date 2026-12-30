@@ -15,9 +15,7 @@ deployment:
   annotations: {}
   labels: {}
   containerPort: 8080
-  # Number of Deployment replicas
-  # This determines how many instances of the controller will be running. It's recommended
-  # to enable leader election if you need to increase the number of replicas > 1
+  # With leader election, additional replicas wait to take over when the leader stops.
   replicas: 1
   # Which nodeSelector to set?
   # See: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#nodeselector
@@ -169,9 +167,11 @@ serviceAccount:
 # controller within the same cluster.
 # See https://kubernetes.io/docs/concepts/architecture/leases/#leader-election
 leaderElection:
-  # Enable Controller Leader Election. Set this to true to enable leader election
-  # for this controller.
-  enabled: false
+  # The default (null) elects a leader per Deployment and needs a matching image.
+  # Older compatible images can use true (the shared service Lease) or false (off).
+  # Switching Lease names moves the Role permissions before the replacement is
+  # ready. Leaders can briefly overlap, or a stalled switch can pause reconciliation.
+  enabled: null
   # Leader election can be scoped to a specific namespace. By default, the controller
   # will attempt to use the namespace of the service account mounted to the Controller
   # pod.
