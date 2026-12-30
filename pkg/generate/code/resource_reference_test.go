@@ -443,6 +443,45 @@ func Test_ResolveReferencesForField_SingleReference_WithinMultipleSlices(t *test
 	assert.Equal(expected, got)
 }
 
+func Test_ResolveReferences_ContinuesAfterFailedReference(t *testing.T) {
+	assert := assert.New(t)
+	require := require.New(t)
+
+	g := testutil.NewModelForServiceWithOptions(t, "apigatewayv2",
+		&testutil.TestingModelOptions{
+			GeneratorConfigFile: "generator-with-reference.yaml",
+		})
+
+	crd := testutil.GetCRDByName(t, g, "VpcLink")
+	require.NotNil(crd)
+	expected :=
+		`	var resolveErr error
+	if fieldHasReferences, err := rm.resolveReferenceForSecurityGroupIDs(ctx, apiReader, ko); err != nil {
+		resourceHasReferences = resourceHasReferences || fieldHasReferences
+		if resolveErr == nil {
+			resolveErr = err
+		}
+	} else {
+		resourceHasReferences = resourceHasReferences || fieldHasReferences
+	}
+
+	if fieldHasReferences, err := rm.resolveReferenceForSubnetIDs(ctx, apiReader, ko); err != nil {
+		resourceHasReferences = resourceHasReferences || fieldHasReferences
+		if resolveErr == nil {
+			resolveErr = err
+		}
+	} else {
+		resourceHasReferences = resourceHasReferences || fieldHasReferences
+	}
+
+	if resolveErr != nil {
+		return &resource{ko}, resourceHasReferences, resolveErr
+	}
+`
+
+	assert.Equal(expected, code.ResolveReferences(crd, "ko", 1))
+}
+
 func Test_ClearResolvedReferencesForField_SingleReference(t *testing.T) {
 	assert := assert.New(t)
 	require := require.New(t)
