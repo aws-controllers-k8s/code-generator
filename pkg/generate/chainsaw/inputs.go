@@ -42,8 +42,10 @@ type Inputs struct {
 	// for fields that conflict with Create's, or that only matter at create.
 	// They aren't merged with Create.
 	Variants []Variant `yaml:"variants,omitempty"`
-	// Invalid, if set, is a spec that must make the resource ACK.Terminal.
-	Invalid *InvalidInput `yaml:"invalid,omitempty"`
+	// Invalid are specs the controller must refuse. Each is created as a CR
+	// of its own in the main lifecycle test, which checks it gets the expected
+	// condition. One invalid spec can be written on its own, without a list.
+	Invalid invalidList `yaml:"invalid,omitempty"`
 	// Values are worked out when the test runs, after the dependencies are
 	// Synced and before the resource is created, by AWS CLI or kubectl
 	// commands: lookups such as an AMI ID, a dependency's AWS ID, or AWS
@@ -134,8 +136,8 @@ func (in *Inputs) allSpecs() []map[string]interface{} {
 		specs = append(specs, v.Create)
 		specs = append(specs, v.Updates...)
 	}
-	if in.Invalid != nil {
-		specs = append(specs, in.Invalid.Spec)
+	for _, inv := range in.Invalid {
+		specs = append(specs, inv.Spec)
 	}
 	for _, dep := range in.Dependencies {
 		if spec, ok := dep["spec"].(map[string]interface{}); ok {
@@ -203,11 +205,63 @@ var reservedVariantNames = map[string]bool{
 	"adoption": true, "adopted": true, "adopt-source": true, "invalid": true,
 }
 
-// InvalidInput is a spec that must make the resource ACK.Terminal.
+// InvalidInput is a spec the controller must refuse, by setting a condition
+// on the CR: ACK.Terminal unless Condition says otherwise.
 type InvalidInput struct {
+	// Name tells the invalid specs apart: the CR is <test>-invalid-<name>.
+	// It's needed when there's more than one; on its own, an invalid spec's
+	// CR is <test>-invalid.
+	Name string                 `yaml:"name,omitempty"`
 	Spec map[string]interface{} `yaml:"spec"`
-	// Message is a substring of the expected ACK.Terminal message.
+	// Message is a substring of the expected condition's message.
 	Message string `yaml:"message"`
+	// Condition is the condition the CR must get: Terminal (the default),
+	// for an error the controller won't retry, or Recoverable, for one it
+	// retries, e.g. a missing resource the spec refers to.
+	Condition string `yaml:"condition,omitempty"`
+}
+
+// invalidConditions are the conditions an invalid spec can expect, by the
+// name the inputs use.
+var invalidConditions = map[string]string{
+	"Terminal":    "ACK.Terminal",
+	"Recoverable": "ACK.Recoverable",
+}
+
+// conditionType returns the ACK condition type the CR must get.
+func (inv InvalidInput) conditionType() string {
+	if inv.Condition == "" {
+		return invalidConditions["Terminal"]
+	}
+	return invalidConditions[inv.Condition]
+}
+
+// crName returns the name of the invalid spec's CR in the test named test.
+func (inv InvalidInput) crName(test string) string {
+	if inv.Name == "" {
+		return test + "-invalid"
+	}
+	return test + "-invalid-" + inv.Name
+}
+
+// invalidList is a list of invalid specs that can also be written as one.
+type invalidList []InvalidInput
+
+func (l *invalidList) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind == yaml.MappingNode {
+		var one InvalidInput
+		if err := value.Decode(&one); err != nil {
+			return err
+		}
+		*l = invalidList{one}
+		return nil
+	}
+	var many []InvalidInput
+	if err := value.Decode(&many); err != nil {
+		return err
+	}
+	*l = many
+	return nil
 }
 
 // LoadInputs reads the inputs file at path.
@@ -236,6 +290,27 @@ func LoadInputs(path string) (*Inputs, error) {
 			return nil, fmt.Errorf("%s: variant %q's create must set at least one field", path, v.Name)
 		}
 		seen[v.Name] = true
+	}
+	seenInvalid := map[string]bool{}
+	for i, inv := range in.Invalid {
+		switch {
+		case len(in.Invalid) > 1 && inv.Name == "":
+			return nil, fmt.Errorf("%s: invalid[%d] needs a name, since there's more than one invalid spec", path, i)
+		case inv.Name != "" && !variantNameRegexp.MatchString(inv.Name):
+			return nil, fmt.Errorf("%s: invalid[%d] needs a name of lowercase letters, digits and -", path, i)
+		case seenInvalid[inv.Name]:
+			return nil, fmt.Errorf("%s: more than one invalid spec is named %q", path, inv.Name)
+		case inv.Name != "" && seen["invalid-"+inv.Name]:
+			// Both CRs would be <test>-invalid-<name>
+			return nil, fmt.Errorf("%s: invalid spec %q's CR has the same name as variant invalid-%s's", path, inv.Name, inv.Name)
+		case len(inv.Spec) == 0:
+			return nil, fmt.Errorf("%s: invalid[%d]'s spec must set at least one field", path, i)
+		case strings.TrimSpace(inv.Message) == "":
+			return nil, fmt.Errorf("%s: invalid[%d] needs a message, a substring of the condition's message", path, i)
+		case inv.Condition != "" && invalidConditions[inv.Condition] == "":
+			return nil, fmt.Errorf("%s: invalid[%d]'s condition must be Terminal or Recoverable, not %q", path, i, inv.Condition)
+		}
+		seenInvalid[inv.Name] = true
 	}
 	seenValues := map[string]bool{}
 	for i, v := range in.Values {
