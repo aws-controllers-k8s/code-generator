@@ -87,6 +87,36 @@ func TestProjection(t *testing.T) {
 	assert.Equal(t, "", projection("default", &awssdkmodel.ShapeRef{Shape: &awssdkmodel.Shape{Type: "string"}}))
 }
 
+func TestProjectionLeavesOutMissingMembers(t *testing.T) {
+	// The spec's EBS mapping has a volume size, which DescribeInstances'
+	// block device mappings don't hold
+	mappings := &awssdkmodel.ShapeRef{Shape: &awssdkmodel.Shape{
+		Type: "list",
+		MemberRef: awssdkmodel.ShapeRef{Shape: &awssdkmodel.Shape{
+			Type: "structure",
+			MemberRefs: map[string]*awssdkmodel.ShapeRef{
+				"DeviceName": {Shape: &awssdkmodel.Shape{Type: "string"}},
+				"Ebs": {Shape: &awssdkmodel.Shape{
+					Type: "structure",
+					MemberRefs: map[string]*awssdkmodel.ShapeRef{
+						"DeleteOnTermination": {Shape: &awssdkmodel.Shape{Type: "boolean"}},
+					},
+				}},
+			},
+		}},
+	}}
+	spec := []interface{}{map[string]interface{}{
+		"deviceName": "/dev/sdf",
+		"ebs":        map[string]interface{}{"deleteOnTermination": true, "volumeSize": 1},
+	}}
+	assert.Equal(t, "[].{DeviceName: DeviceName, Ebs: Ebs.{DeleteOnTermination: DeleteOnTermination}}", projection(spec, mappings))
+	assert.Equal(t, []interface{}{map[string]interface{}{
+		"DeviceName": "/dev/sdf",
+		"Ebs":        map[string]interface{}{"DeleteOnTermination": true},
+	}}, toAWS(spec, mappings))
+	assert.Equal(t, []string{"blockDeviceMappings.ebs.volumeSize"}, missingMembers("blockDeviceMappings", spec, mappings))
+}
+
 func TestMerge(t *testing.T) {
 	base := map[string]interface{}{
 		"cidrBlocks": []interface{}{"10.0.0.0/16", "10.2.0.0/16"},
